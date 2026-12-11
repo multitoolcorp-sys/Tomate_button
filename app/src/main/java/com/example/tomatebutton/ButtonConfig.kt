@@ -25,6 +25,9 @@ object ButtonConfig {
     private const val KEY_TAP_WINDOW_MS = "tap_window_ms"
     private const val KEY_VIBRATE = "vibrate_on_tap"
     private const val KEY_KEEP_ALIVE = "silent_keep_alive"
+    private const val KEY_AUTO_BOOT = "auto_start_boot"
+    private const val KEY_AUTO_HEADSET = "auto_start_headset"
+    private const val KEY_THEME_MODE = "theme_mode"
 
     const val DEFAULT_TAP_WINDOW_MS = 650L
     const val MIN_TAP_WINDOW_MS = 300L
@@ -75,5 +78,29 @@ object ButtonConfig {
 
     fun setKeepAliveEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_KEEP_ALIVE, enabled).apply()
+    }
+
+    fun isAutoStartOnBoot(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_AUTO_BOOT, false)
+    }
+
+    fun setAutoStartOnBoot(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_BOOT, enabled).apply()
+    }
+
+    fun isAutoStartOnHeadset(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_AUTO_HEADSET, false)
+    }
+
+    fun setAutoStartOnHeadset(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_HEADSET, enabled).apply()
+    }
+
+    fun getThemeMode(context: Context): String {
+        return prefs(context).getString(KEY_THEME_MODE, "auto") ?: "auto"
+    }
+
+    fun setThemeMode(context: Context, mode: String) {
+        prefs(context).edit().putString(KEY_THEME_MODE, mode).apply()
     }
 }

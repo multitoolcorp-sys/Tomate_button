@@ -8,76 +8,149 @@
 </head>
 <body>
 
-  <div class="card">
-    <h1>Tomate Button Control</h1>
-    <div id="statusBadge" class="status-pill">Detenido</div>
-    <div class="row" style="margin-top: 12px;">
-      <button id="btnToggleService" class="grow">Activar Escucha</button>
-      <button id="btnTestFlash" class="secondary">Linterna</button>
+  <!-- PESTAÑA 1: CONTROL -->
+  <section id="tab-control" class="tab-panel active">
+    <div class="card">
+      <h1>Tomate Button Control</h1>
+      <div id="statusBadge" class="status-pill">Detenido</div>
+      <div class="row" style="margin-top: 12px;">
+        <button id="btnToggleService" class="grow">Activar Escucha</button>
+        <button id="btnTestFlash" class="secondary">Linterna</button>
+      </div>
+      <div class="row" style="margin-top: 10px; justify-content: space-between;">
+        <span id="tvWebVersion" class="muted">Interfaz web v2</span>
+        <button id="btnSyncWeb" class="ghost">Sincronizar web</button>
+      </div>
     </div>
-    <div class="row" style="margin-top: 10px; justify-content: space-between;">
-      <span id="tvWebVersion" class="muted">Interfaz web v1</span>
-      <button id="btnSyncWeb" class="ghost">Sincronizar web</button>
-    </div>
-  </div>
 
-  <div class="card">
-    <h2>Acciones por Toques</h2>
-    <label class="field">1 toque <select id="tap1"></select></label>
-    <label class="field">2 toques <select id="tap2"></select></label>
-    <label class="field">3 toques <select id="tap3"></select></label>
-    <label class="field">4 toques <select id="tap4"></select></label>
-  </div>
+    <div class="card">
+      <h2>Acciones por Toques</h2>
+      <label class="field">1 toque <select id="tap1"></select></label>
+      <label class="field">2 toques <select id="tap2"></select></label>
+      <label class="field">3 toques <select id="tap3"></select></label>
+      <label class="field">4 toques <select id="tap4"></select></label>
+    </div>
+  </section>
 
-  <div class="card">
-    <h2>Asistente de Voz (Sin IA)</h2>
-    <label class="field">
-      Nombre del asistente (ej. jarvis)
-      <input id="etAssistantName" type="text" placeholder="jarvis" />
-    </label>
-    <label class="field">
-      Ciudad para el clima (opcional)
-      <input id="etWeatherCity" type="text" placeholder="Automática por IP" />
-    </label>
-    <div class="switch-row">
-      <span>Escucha continua (di nombre + comando)</span>
-      <input id="swAlwaysListening" type="checkbox" />
+  <!-- PESTAÑA 2: VOZ Y COMANDOS -->
+  <section id="tab-voice" class="tab-panel">
+    <div class="card">
+      <h2>Asistente de Voz (Sin IA)</h2>
+      <label class="field">
+        Nombre del asistente (ej. jarvis)
+        <input id="etAssistantName" type="text" placeholder="jarvis" />
+      </label>
+      <label class="field">
+        Micrófono para escuchar
+        <select id="selectMic"></select>
+      </label>
+      <label class="field">
+        Ciudad para el clima (opcional)
+        <input id="etWeatherCity" type="text" placeholder="Automática por IP" />
+      </label>
+      <div class="switch-row">
+        <span>Escucha continua (di nombre + comando)</span>
+        <input id="swAlwaysListening" type="checkbox" />
+      </div>
+      <div class="switch-row">
+        <span>Responder hablando (TTS)</span>
+        <input id="swSpeak" type="checkbox" />
+      </div>
+      <div class="row" style="margin: 10px 0 0 0;">
+        <button id="btnCreateCmd" class="grow">+ Crear comando</button>
+        <button id="btnTestVoice" class="secondary">Probar voz</button>
+      </div>
     </div>
-    <div class="switch-row">
-      <span>Responder hablando (TTS)</span>
-      <input id="swSpeak" type="checkbox" />
-    </div>
-    <div class="row" style="margin: 10px 0;">
-      <button id="btnCreateCmd" class="grow">+ Crear comando</button>
-      <button id="btnTestVoice" class="secondary">Probar voz</button>
-    </div>
-    <div class="muted" style="margin-bottom: 6px;">Comandos configurados (toca para eliminar):</div>
-    <div id="commandList"></div>
-  </div>
 
-  <div class="card">
-    <h2>Ajustes de Detección</h2>
-    <label class="field">
-      Ventana entre toques: <strong id="tvTapWindow">650 ms</strong>
-      <input id="sliderTapWindow" type="range" min="300" max="1100" step="50" />
-    </label>
-    <div class="switch-row">
-      <span>Vibrar al detectar toques</span>
-      <input id="swVibrate" type="checkbox" />
+    <div class="card">
+      <h2>Comandos Configurados</h2>
+      <input id="searchCommands" type="text" placeholder="Filtrar comandos..." style="margin-bottom: 10px;" />
+      <div id="commandList"></div>
     </div>
-    <div class="switch-row">
-      <span>Audio silencioso activo (prioridad botón)</span>
-      <input id="swKeepAlive" type="checkbox" />
-    </div>
-  </div>
 
-  <div class="card">
-    <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
-      <h2 style="margin: 0;">Registro en Vivo</h2>
-      <button id="btnClearLogs" class="ghost">Limpiar</button>
+    <div class="card">
+      <h2>Notas Rápidas Guardadas</h2>
+      <div id="notesList" class="muted">No hay notas guardadas.</div>
     </div>
-    <div id="tvLogs" class="logs">Sin eventos aún.</div>
-  </div>
+  </section>
+
+  <!-- PESTAÑA 3: AJUSTES -->
+  <section id="tab-settings" class="tab-panel">
+    <div class="card">
+      <h2>Detección y Botón</h2>
+      <label class="field">
+        Ventana entre toques: <strong id="tvTapWindow">650 ms</strong>
+        <input id="sliderTapWindow" type="range" min="300" max="1100" step="50" />
+      </label>
+      <div class="switch-row">
+        <span>Vibrar al detectar toques</span>
+        <input id="swVibrate" type="checkbox" />
+      </div>
+      <div class="switch-row">
+        <span>Audio silencioso activo (prioridad botón)</span>
+        <input id="swKeepAlive" type="checkbox" />
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Notificaciones y Segundo Plano</h2>
+      <div id="tvNotifStatus" class="muted" style="margin-bottom: 8px;">Acceso a notificaciones: No concedido</div>
+      <div class="row" style="margin-bottom: 10px;">
+        <button id="btnNotifSettings" class="secondary grow">Acceso a Notificaciones</button>
+        <button id="btnBatterySettings" class="secondary grow">Batería sin restricción</button>
+      </div>
+      <div class="switch-row">
+        <span>Auto-iniciar al conectar audífonos</span>
+        <input id="swAutoHeadset" type="checkbox" />
+      </div>
+      <div class="switch-row">
+        <span>Auto-iniciar al encender teléfono</span>
+        <input id="swAutoBoot" type="checkbox" />
+      </div>
+      <div id="notifPreview" class="muted" style="margin-top: 8px;"></div>
+    </div>
+
+    <div class="card">
+      <h2>Apariencia y Respaldo</h2>
+      <label class="field">
+        Tema de la interfaz
+        <select id="selectTheme">
+          <option value="auto">Automático (sistema)</option>
+          <option value="light">Claro</option>
+          <option value="dark">Oscuro</option>
+        </select>
+      </label>
+      <div class="row">
+        <button id="btnExport" class="secondary grow">Exportar JSON</button>
+        <button id="btnImport" class="secondary grow">Importar JSON</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PESTAÑA 4: REGISTRO -->
+  <section id="tab-logs" class="tab-panel">
+    <div class="card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+        <h2 style="margin: 0;">Registro en Vivo</h2>
+        <button id="btnClearLogs" class="ghost">Limpiar</button>
+      </div>
+      <input id="searchLogs" type="text" placeholder="Buscar en registro..." style="margin-bottom: 8px;" />
+      <div class="chips">
+        <button class="chip active" data-log-filter="all">Todos</button>
+        <button class="chip" data-log-filter="voz">Voz</button>
+        <button class="chip" data-log-filter="toque">Botón</button>
+        <button class="chip" data-log-filter="error">Errores</button>
+      </div>
+      <div id="tvLogs" class="logs">Sin eventos aún.</div>
+    </div>
+  </section>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="control">Control</button>
+    <button class="nav-btn" data-tab="voice">Voz</button>
+    <button class="nav-btn" data-tab="settings">Ajustes</button>
+    <button class="nav-btn" data-tab="logs">Registro</button>
+  </nav>
 
   <div id="modalBackdrop" class="modal-backdrop">
     <div class="modal">

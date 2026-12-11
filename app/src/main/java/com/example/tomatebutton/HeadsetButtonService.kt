@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -308,6 +309,7 @@ class HeadsetButtonService : Service() {
             }
 
             ensureSpeechRecognizer()
+            applyPreferredMicrophoneRouting()
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(
                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -392,6 +394,55 @@ class HeadsetButtonService : Service() {
                 speechRecognizer?.cancel()
             } catch (_: Exception) {
             }
+            clearMicrophoneRouting()
+        }
+    }
+
+    private fun applyPreferredMicrophoneRouting() {
+        val micId = VoiceAssistantConfig.getSelectedMicId(this)
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (micId == -1) {
+            clearMicrophoneRouting()
+            return
+        }
+        try {
+            val inputDevice = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                .firstOrNull { it.id == micId }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val commTarget = audioManager.availableCommunicationDevices.firstOrNull {
+                    it.id == micId || (inputDevice != null && it.type == inputDevice.type)
+                }
+                if (commTarget != null) {
+                    audioManager.setCommunicationDevice(commTarget)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                if (inputDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                    audioManager.isBluetoothScoOn = true
+                    audioManager.startBluetoothSco()
+                } else {
+                    audioManager.stopBluetoothSco()
+                    audioManager.isBluetoothScoOn = false
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo enrutar micrófono $micId", e)
+        }
+    }
+
+    private fun clearMicrophoneRouting() {
+        try {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.clearCommunicationDevice()
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.stopBluetoothSco()
+                @Suppress("DEPRECATION")
+                audioManager.isBluetoothScoOn = false
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -617,6 +668,7 @@ class HeadsetButtonService : Service() {
             speechRecognizer = null
         } catch (_: Exception) {
         }
+        clearMicrophoneRouting()
         voiceExecutor.shutdown()
         try {
             val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager

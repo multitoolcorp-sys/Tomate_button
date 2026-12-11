@@ -1,9 +1,15 @@
 package com.example.tomatebutton
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
@@ -41,9 +47,27 @@ class TomateJsBridge(
             put("weatherCity", VoiceAssistantConfig.getWeatherCity(activity))
             put("alwaysListening", VoiceAssistantConfig.isAlwaysListening(activity))
             put("speakResponses", VoiceAssistantConfig.isSpeakResponsesEnabled(activity))
+            put("selectedMicId", VoiceAssistantConfig.getSelectedMicId(activity))
+            put("microphones", buildMicrophonesArray())
+            put("notes", JSONArray(VoiceAssistantConfig.getNotes(activity)))
+            put("notificationAccess", NotificationStore.isAccessGranted(activity))
+
+            val notifArr = JSONArray()
+            for (n in NotificationStore.getAll()) {
+                notifArr.put(JSONObject().apply {
+                    put("appName", n.appName)
+                    put("title", n.title)
+                    put("text", n.text)
+                })
+            }
+            put("activeNotifications", notifArr)
+
             put("tapWindowMs", ButtonConfig.getTapWindowMs(activity))
             put("vibrate", ButtonConfig.isVibrateEnabled(activity))
             put("keepAlive", ButtonConfig.isKeepAliveEnabled(activity))
+            put("autoStartBoot", ButtonConfig.isAutoStartOnBoot(activity))
+            put("autoStartHeadset", ButtonConfig.isAutoStartOnHeadset(activity))
+            put("themeMode", ButtonConfig.getThemeMode(activity))
 
             val cmdArray = JSONArray()
             for (c in VoiceAssistantConfig.getCommands(activity)) {
@@ -251,6 +275,103 @@ class TomateJsBridge(
         )
         VoiceAssistantConfig.addCommand(activity, cmd)
         ServiceState.addLog("Nuevo comando: \"${cmd.phrase}\" -> ${cmd.describe()}")
+    }
+
+    private fun buildMicrophonesArray(): JSONArray {
+        val arr = JSONArray()
+        arr.put(JSONObject().apply {
+            put("id", -1)
+            put("label", "Automático (Sistema)")
+        })
+        try {
+            val audioManager = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val devices = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            for (d in devices) {
+                val typeLabel = when (d.type) {
+                    AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Micrófono del teléfono"
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Audífonos con cable"
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth (Llamada/SCO)"
+                    AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth LE"
+                    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "Micrófono USB"
+                    else -> "Micrófono (${d.type})"
+                }
+                val product = d.productName?.toString()?.trim().orEmpty()
+                val label = if (product.isNotEmpty() && !product.equals("Android", ignoreCase = true)) {
+                    "$typeLabel - $product"
+                } else {
+                    typeLabel
+                }
+                arr.put(JSONObject().apply {
+                    put("id", d.id)
+                    put("label", label)
+                })
+            }
+        } catch (_: Exception) {
+        }
+        return arr
+    }
+
+    @JavascriptInterface
+    fun setSelectedMicId(micId: Int) {
+        VoiceAssistantConfig.setSelectedMicId(activity, micId)
+        ServiceState.addLog("Micrófono seleccionado ID: $micId")
+    }
+
+    @JavascriptInterface
+    fun removeNoteAt(index: Int) {
+        VoiceAssistantConfig.removeNoteAt(activity, index)
+    }
+
+    @JavascriptInterface
+    fun openNotificationAccessSettings() {
+        activity.runOnUiThread {
+            try {
+                activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun openBatteryOptimizationSettings() {
+        activity.runOnUiThread {
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:${activity.packageName}")
+                }
+                activity.startActivity(intent)
+            } catch (_: Exception) {
+                try {
+                    activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun setAutoStartBoot(enabled: Boolean) {
+        ButtonConfig.setAutoStartOnBoot(activity, enabled)
+    }
+
+    @JavascriptInterface
+    fun setAutoStartHeadset(enabled: Boolean) {
+        ButtonConfig.setAutoStartOnHeadset(activity, enabled)
+    }
+
+    @JavascriptInterface
+    fun setThemeMode(mode: String) {
+        ButtonConfig.setThemeMode(activity, mode)
+    }
+
+    @JavascriptInterface
+    fun exportConfigJson(): String {
+        return VoiceAssistantConfig.exportAllJson(activity)
+    }
+
+    @JavascriptInterface
+    fun importConfigJson(json: String): Boolean {
+        return VoiceAssistantConfig.importAllJson(activity, json)
     }
 
     @JavascriptInterface

@@ -11,6 +11,15 @@ enum class VoiceCommandAction(val id: String, val label: String) {
     CALL_PHONE("call_phone", "Llamar por teléfono (Normal)"),
     CALL_WHATSAPP("call_whatsapp", "Llamar por WhatsApp"),
     CALL_AUTO("call_auto", "Llamar (WhatsApp si permite, si no Normal)"),
+    WHATSAPP_MESSAGE("whatsapp_message", "Enviar mensaje por WhatsApp"),
+    LIST_NOTIFICATIONS("list_notifications", "Listar notificaciones activas"),
+    READ_NOTIFICATION("read_notification", "Leer descripción de 1 notificación"),
+    SET_TIMER("set_timer", "Temporizador rápido (ej. 5 minutos)"),
+    ADD_NOTE("add_note", "Guardar nota rápida por voz"),
+    READ_NOTES("read_notes", "Leer notas guardadas"),
+    VOLUME_UP("volume_up", "Subir volumen multimedia"),
+    VOLUME_DOWN("volume_down", "Bajar volumen multimedia"),
+    VOLUME_MUTE("volume_mute", "Silenciar / Restaurar volumen"),
     TELL_TIME("tell_time", "Decir la hora"),
     TELL_DATE("tell_date", "Decir la fecha"),
     TELL_WEATHER("tell_weather", "Clima y temperatura"),
@@ -45,6 +54,8 @@ data class VoiceCommand(
                 action == VoiceCommandAction.CALL_AUTO) &&
                 !targetContactName.isNullOrBlank() ->
                 "${action.label}: $targetContactName"
+            action == VoiceCommandAction.WHATSAPP_MESSAGE && !targetContactName.isNullOrBlank() ->
+                "Mensaje WhatsApp a $targetContactName"
             action == VoiceCommandAction.CALL_PHONE ||
                 action == VoiceCommandAction.CALL_WHATSAPP ||
                 action == VoiceCommandAction.CALL_AUTO ->
@@ -60,7 +71,9 @@ object VoiceAssistantConfig {
     private const val KEY_ALWAYS_LISTENING = "always_listening"
     private const val KEY_SPEAK_RESPONSES = "speak_responses"
     private const val KEY_WEATHER_CITY = "weather_city"
+    private const val KEY_MIC_ID = "selected_mic_id"
     private const val KEY_COMMANDS_JSON = "voice_commands_json"
+    private const val KEY_NOTES_JSON = "voice_notes_json"
     private const val KEY_INITIALIZED = "voice_commands_initialized"
 
     const val DEFAULT_ASSISTANT_NAME = "jarvis"
@@ -100,6 +113,103 @@ object VoiceAssistantConfig {
 
     fun setWeatherCity(context: Context, city: String) {
         prefs(context).edit().putString(KEY_WEATHER_CITY, city.trim()).apply()
+    }
+
+    fun getSelectedMicId(context: Context): Int {
+        return prefs(context).getInt(KEY_MIC_ID, -1)
+    }
+
+    fun setSelectedMicId(context: Context, micId: Int) {
+        prefs(context).edit().putInt(KEY_MIC_ID, micId).apply()
+    }
+
+    fun getNotes(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_NOTES_JSON, "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.getString(it) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addNote(context: Context, note: String) {
+        val clean = note.trim()
+        if (clean.isEmpty()) return
+        val list = getNotes(context).toMutableList()
+        list.add(0, clean)
+        prefs(context).edit().putString(KEY_NOTES_JSON, JSONArray(list).toString()).apply()
+    }
+
+    fun removeNoteAt(context: Context, index: Int) {
+        val list = getNotes(context).toMutableList()
+        if (index in list.indices) {
+            list.removeAt(index)
+            prefs(context).edit().putString(KEY_NOTES_JSON, JSONArray(list).toString()).apply()
+        }
+    }
+
+    fun exportAllJson(context: Context): String {
+        val root = JSONObject().apply {
+            put("assistantName", getAssistantName(context))
+            put("weatherCity", getWeatherCity(context))
+            put("alwaysListening", isAlwaysListening(context))
+            put("speakResponses", isSpeakResponsesEnabled(context))
+            put("selectedMicId", getSelectedMicId(context))
+            val cmds = JSONArray()
+            for (c in getCommands(context)) {
+                cmds.put(JSONObject().apply {
+                    put("id", c.id)
+                    put("phrase", c.phrase)
+                    put("action", c.action.id)
+                    put("targetPackage", c.targetPackage ?: "")
+                    put("targetAppName", c.targetAppName ?: "")
+                    put("targetContactName", c.targetContactName ?: "")
+                    put("targetPhone", c.targetPhone ?: "")
+                })
+            }
+            put("commands", cmds)
+            put("notes", JSONArray(getNotes(context)))
+        }
+        return root.toString(2)
+    }
+
+    fun importAllJson(context: Context, rawJson: String): Boolean {
+        return try {
+            val root = JSONObject(rawJson)
+            if (root.has("assistantName")) setAssistantName(context, root.getString("assistantName"))
+            if (root.has("weatherCity")) setWeatherCity(context, root.getString("weatherCity"))
+            if (root.has("alwaysListening")) setAlwaysListening(context, root.getBoolean("alwaysListening"))
+            if (root.has("speakResponses")) setSpeakResponsesEnabled(context, root.getBoolean("speakResponses"))
+            if (root.has("selectedMicId")) setSelectedMicId(context, root.getInt("selectedMicId"))
+            val cmdsArr = root.optJSONArray("commands")
+            if (cmdsArr != null) {
+                val list = mutableListOf<VoiceCommand>()
+                for (i in 0 until cmdsArr.length()) {
+                    val obj = cmdsArr.getJSONObject(i)
+                    list.add(
+                        VoiceCommand(
+                            id = obj.optString("id", UUID.randomUUID().toString()),
+                            phrase = obj.optString("phrase", ""),
+                            action = VoiceCommandAction.fromId(obj.optString("action")),
+                            targetPackage = obj.optString("targetPackage", "").ifBlank { null },
+                            targetAppName = obj.optString("targetAppName", "").ifBlank { null },
+                            targetContactName = obj.optString("targetContactName", "").ifBlank { null },
+                            targetPhone = obj.optString("targetPhone", "").ifBlank { null }
+                        )
+                    )
+                }
+                saveCommands(context, list)
+            }
+            val notesArr = root.optJSONArray("notes")
+            if (notesArr != null) {
+                val notes = (0 until notesArr.length()).map { notesArr.getString(it) }
+                prefs(context).edit().putString(KEY_NOTES_JSON, JSONArray(notes).toString()).apply()
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun getCommands(context: Context): List<VoiceCommand> {

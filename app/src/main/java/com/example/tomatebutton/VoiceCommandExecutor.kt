@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.speech.tts.TextToSpeech
 import android.util.Log
@@ -145,6 +147,15 @@ class VoiceCommandExecutor(
             VoiceCommandAction.CALL_PHONE -> callByPhone(command, spokenNormalized)
             VoiceCommandAction.CALL_WHATSAPP -> callByWhatsApp(command, spokenNormalized)
             VoiceCommandAction.CALL_AUTO -> callSmart(command, spokenNormalized)
+            VoiceCommandAction.WHATSAPP_MESSAGE -> sendWhatsAppMessage(command, spokenNormalized)
+            VoiceCommandAction.LIST_NOTIFICATIONS -> listNotifications()
+            VoiceCommandAction.READ_NOTIFICATION -> readOneNotification(command, spokenNormalized)
+            VoiceCommandAction.SET_TIMER -> setTimerFromSpeech(command, spokenNormalized)
+            VoiceCommandAction.ADD_NOTE -> addVoiceNote(command, spokenNormalized)
+            VoiceCommandAction.READ_NOTES -> readVoiceNotes()
+            VoiceCommandAction.VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE, "Subiendo volumen")
+            VoiceCommandAction.VOLUME_DOWN -> adjustVolume(AudioManager.ADJUST_LOWER, "Bajando volumen")
+            VoiceCommandAction.VOLUME_MUTE -> adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, "Alternando silencio")
             VoiceCommandAction.TELL_TIME -> tellTime()
             VoiceCommandAction.TELL_DATE -> tellDate()
             VoiceCommandAction.TELL_WEATHER -> tellWeather()
@@ -214,6 +225,159 @@ class VoiceCommandExecutor(
         } catch (e: Exception) {
             Log.e("TomateVoice", "Error iniciando llamada telefónica", e)
             respond("No se pudo iniciar la llamada")
+        }
+    }
+
+    private fun listNotifications() {
+        if (!NotificationStore.isAccessGranted(context)) {
+            respond("Activa el acceso a notificaciones en Ajustes")
+            return
+        }
+        val list = NotificationStore.getAll()
+        if (list.isEmpty()) {
+            respond("No tienes notificaciones activas")
+            return
+        }
+        val grouped = list.groupingBy { it.appName }.eachCount()
+        val summary = grouped.entries.take(5).joinToString(", ") { "${it.value} de ${it.key}" }
+        val msg = "Tienes ${list.size} notificaciones: $summary"
+        ServiceState.addLog(msg)
+        respond(msg)
+    }
+
+    private fun readOneNotification(command: VoiceCommand, spokenNormalized: String) {
+        if (!NotificationStore.isAccessGranted(context)) {
+            respond("Activa el acceso a notificaciones en Ajustes")
+            return
+        }
+        val list = NotificationStore.getAll()
+        if (list.isEmpty()) {
+            respond("No hay notificaciones para leer")
+            return
+        }
+
+        val extra = extractDynamicTarget(spokenNormalized, command.phrase)
+        val chosen = if (extra.isNotBlank()) {
+            val numberMatch = Regex("\\b(\\d+)\\b").find(extra)?.groupValues?.get(1)?.toIntOrNull()
+            if (numberMatch != null && numberMatch in 1..list.size) {
+                list[numberMatch - 1]
+            } else {
+                list.firstOrNull {
+                    VoiceAssistantConfig.normalizeText(it.appName).contains(extra) ||
+                        VoiceAssistantConfig.normalizeText(it.title).contains(extra)
+                } ?: list.first()
+            }
+        } else {
+            list.first()
+        }
+
+        val bodyPart = if (chosen.text.isNotBlank()) chosen.text else "sin descripción"
+        val titlePart = if (chosen.title.isNotBlank()) "${chosen.title}, " else ""
+        val msg = "Notificación de ${chosen.appName}: $titlePart$bodyPart"
+        ServiceState.addLog(msg)
+        respond(msg)
+    }
+
+    private fun setTimerFromSpeech(command: VoiceCommand, spokenNormalized: String) {
+        val tail = extractDynamicTarget(spokenNormalized, command.phrase).ifBlank { spokenNormalized }
+        val number = Regex("\\b(\\d+)\\b").find(tail)?.groupValues?.get(1)?.toIntOrNull()
+        if (number == null || number <= 0) {
+            respond("Dime el tiempo del temporizador, por ejemplo 5 minutos")
+            return
+        }
+        val seconds = when {
+            tail.contains("hora") -> number * 3600
+            tail.contains("segundo") -> number
+            else -> number * 60
+        }
+        try {
+            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                putExtra(AlarmClock.EXTRA_MESSAGE, "Tomate Button")
+                putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            val label = when {
+                tail.contains("hora") -> "$number hora(s)"
+                tail.contains("segundo") -> "$number segundos"
+                else -> "$number minutos"
+            }
+            respond("Temporizador de $label iniciado")
+        } catch (e: Exception) {
+            Log.e("TomateVoice", "Error creando temporizador", e)
+            respond("No se pudo iniciar el temporizador")
+        }
+    }
+
+    private fun addVoiceNote(command: VoiceCommand, spokenNormalized: String) {
+        val noteText = extractDynamicTarget(spokenNormalized, command.phrase)
+        if (noteText.isBlank()) {
+            respond("Dime qué quieres anotar")
+            return
+        }
+        VoiceAssistantConfig.addNote(context, noteText)
+        respond("Nota guardada: $noteText")
+    }
+
+    private fun readVoiceNotes() {
+        val notes = VoiceAssistantConfig.getNotes(context)
+        if (notes.isEmpty()) {
+            respond("No tienes notas guardadas")
+            return
+        }
+        val joined = notes.take(5).mapIndexed { idx, n -> "${idx + 1}: $n" }.joinToString(". ")
+        respond("Tus notas son: $joined")
+    }
+
+    private fun adjustVolume(direction: Int, feedback: String) {
+        try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audioManager.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                direction,
+                AudioManager.FLAG_SHOW_UI
+            )
+            respond(feedback)
+        } catch (e: Exception) {
+            Log.e("TomateVoice", "Error ajustando volumen", e)
+        }
+    }
+
+    private fun sendWhatsAppMessage(command: VoiceCommand, spokenNormalized: String) {
+        var phone = command.targetPhone
+        var name = command.targetContactName
+
+        if (phone.isNullOrBlank()) {
+            val query = extractDynamicTarget(spokenNormalized, command.phrase)
+            if (query.isBlank()) {
+                respond("Dime a quién enviar el mensaje")
+                return
+            }
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                respond("Falta permiso de contactos")
+                return
+            }
+            val match = findPhoneContactByName(query)
+            if (match == null) {
+                respond("No encontré el contacto $query")
+                return
+            }
+            name = match.first
+            phone = match.second
+        }
+
+        val cleanDigits = phone.replace(Regex("[^0-9+]"), "")
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$cleanDigits")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            respond("Abriendo chat de WhatsApp con ${name ?: cleanDigits}")
+        } catch (e: Exception) {
+            respond("No se pudo abrir WhatsApp")
         }
     }
 

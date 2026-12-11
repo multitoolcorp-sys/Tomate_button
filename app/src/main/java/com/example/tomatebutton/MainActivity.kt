@@ -177,6 +177,11 @@ class MainActivity : AppCompatActivity() {
         ) {
             permsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permsToRequest.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             permsToRequest.add(Manifest.permission.CAMERA)
         }
