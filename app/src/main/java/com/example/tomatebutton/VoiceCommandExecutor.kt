@@ -1,14 +1,19 @@
 package com.example.tomatebutton
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.provider.ContactsContract
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -81,7 +86,7 @@ class VoiceCommandExecutor(
             val matched = findBestCommand(commandText, commands)
             if (matched != null) {
                 ServiceState.addLog("Voz reconocida: \"$raw\" -> ${matched.describe()}")
-                executeCommand(matched)
+                executeCommand(matched, commandText)
                 return true
             }
         }
@@ -134,9 +139,11 @@ class VoiceCommandExecutor(
         return bestCommand
     }
 
-    private fun executeCommand(command: VoiceCommand) {
+    private fun executeCommand(command: VoiceCommand, spokenNormalized: String) {
         when (command.action) {
             VoiceCommandAction.OPEN_APP -> openTargetApp(command)
+            VoiceCommandAction.CALL_PHONE -> callByPhone(command, spokenNormalized)
+            VoiceCommandAction.CALL_WHATSAPP -> callByWhatsApp(command, spokenNormalized)
             VoiceCommandAction.TELL_TIME -> tellTime()
             VoiceCommandAction.TELL_DATE -> tellDate()
             VoiceCommandAction.TELL_WEATHER -> tellWeather()
@@ -149,6 +156,184 @@ class VoiceCommandExecutor(
             VoiceCommandAction.MEDIA_NEXT -> onMediaNext()
             VoiceCommandAction.FIND_PHONE -> onFindPhone()
         }
+    }
+
+    private fun callByPhone(command: VoiceCommand, spokenNormalized: String) {
+        val fixedPhone = command.targetPhone
+        val fixedName = command.targetContactName
+
+        if (!fixedPhone.isNullOrBlank()) {
+            launchPhoneCall(fixedPhone, fixedName ?: fixedPhone)
+            return
+        }
+
+        val queryName = if (!fixedName.isNullOrBlank()) {
+            fixedName
+        } else {
+            extractDynamicTarget(spokenNormalized, command.phrase)
+        }
+
+        if (queryName.isBlank()) {
+            respond("Dime a quién quieres llamar")
+            return
+        }
+
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            respond("Falta permiso de contactos para buscar a $queryName")
+            return
+        }
+
+        val match = findPhoneContactByName(queryName)
+        if (match == null) {
+            respond("No encontré el contacto $queryName")
+            return
+        }
+        launchPhoneCall(match.second, match.first)
+    }
+
+    private fun launchPhoneCall(phoneNumber: String, displayName: String) {
+        val hasCallPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val action = if (hasCallPermission) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        try {
+            val intent = Intent(action, Uri.parse("tel:${Uri.encode(phoneNumber)}")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            if (hasCallPermission) {
+                respond("Llamando a $displayName")
+            } else {
+                respond("Falta permiso de teléfono, abriendo marcador para $displayName")
+            }
+        } catch (e: Exception) {
+            Log.e("TomateVoice", "Error iniciando llamada telefónica", e)
+            respond("No se pudo iniciar la llamada")
+        }
+    }
+
+    private fun callByWhatsApp(command: VoiceCommand, spokenNormalized: String) {
+        val queryName = if (!command.targetContactName.isNullOrBlank()) {
+            command.targetContactName
+        } else {
+            extractDynamicTarget(spokenNormalized, command.phrase)
+        }
+
+        if (queryName.isBlank()) {
+            respond("Dime a quién llamar por WhatsApp")
+            return
+        }
+
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            respond("Falta permiso de contactos para buscar a $queryName en WhatsApp")
+            return
+        }
+
+        val match = findWhatsAppVoipContact(queryName)
+        if (match == null) {
+            respond("No encontré a $queryName con llamada de WhatsApp en tus contactos")
+            return
+        }
+
+        val (displayName, dataId) = match
+        val uri = Uri.parse("content://com.android.contacts/data/$dataId")
+        val mime = "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
+        val packagesToTry = listOf("com.whatsapp", "com.whatsapp.w4b", null)
+
+        for (pkg in packagesToTry) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime)
+                    if (pkg != null) setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                respond("Llamando por WhatsApp a $displayName")
+                return
+            } catch (_: Exception) {
+                // Intentar siguiente variante de paquete
+            }
+        }
+
+        respond("No se pudo abrir WhatsApp para llamar a $displayName")
+    }
+
+    private fun extractDynamicTarget(spokenNormalized: String, commandPhrase: String): String {
+        val normCmd = VoiceAssistantConfig.normalizeText(commandPhrase)
+        val idx = spokenNormalized.indexOf(normCmd)
+        if (idx == -1) return ""
+        return spokenNormalized.substring(idx + normCmd.length).trim()
+    }
+
+    private fun findPhoneContactByName(queryName: String): Pair<String, String>? {
+        val normQuery = VoiceAssistantConfig.normalizeText(queryName)
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        var containsMatch: Pair<String, String>? = null
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(nameIdx) ?: continue
+                val number = cursor.getString(numIdx) ?: continue
+                val normName = VoiceAssistantConfig.normalizeText(name)
+                if (normName == normQuery) {
+                    return name to number
+                }
+                if (containsMatch == null && normName.contains(normQuery)) {
+                    containsMatch = name to number
+                }
+            }
+        }
+        return containsMatch
+    }
+
+    private fun findWhatsAppVoipContact(queryName: String): Pair<String, Long>? {
+        val normQuery = VoiceAssistantConfig.normalizeText(queryName)
+        val projection = arrayOf(
+            ContactsContract.Data._ID,
+            ContactsContract.Data.DISPLAY_NAME
+        )
+        val selection = "${ContactsContract.Data.MIMETYPE} = ?"
+        val selectionArgs = arrayOf("vnd.android.cursor.item/vnd.com.whatsapp.voip.call")
+
+        var containsMatch: Pair<String, Long>? = null
+        context.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            null
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(ContactsContract.Data._ID)
+            val nameIdx = cursor.getColumnIndex(ContactsContract.Data.DISPLAY_NAME)
+            while (cursor.moveToNext()) {
+                val dataId = cursor.getLong(idIdx)
+                val name = cursor.getString(nameIdx) ?: continue
+                val normName = VoiceAssistantConfig.normalizeText(name)
+                if (normName == normQuery) {
+                    return name to dataId
+                }
+                if (containsMatch == null && normName.contains(normQuery)) {
+                    containsMatch = name to dataId
+                }
+            }
+        }
+        return containsMatch
     }
 
     private fun openTargetApp(command: VoiceCommand) {

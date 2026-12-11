@@ -8,6 +8,8 @@ import java.util.UUID
 
 enum class VoiceCommandAction(val id: String, val label: String) {
     OPEN_APP("open_app", "Abrir aplicación"),
+    CALL_PHONE("call_phone", "Llamar por teléfono"),
+    CALL_WHATSAPP("call_whatsapp", "Llamar por WhatsApp"),
     TELL_TIME("tell_time", "Decir la hora"),
     TELL_DATE("tell_date", "Decir la fecha"),
     TELL_WEATHER("tell_weather", "Clima y temperatura"),
@@ -29,13 +31,20 @@ data class VoiceCommand(
     val phrase: String,
     val action: VoiceCommandAction,
     val targetPackage: String? = null,
-    val targetAppName: String? = null
+    val targetAppName: String? = null,
+    val targetContactName: String? = null,
+    val targetPhone: String? = null
 ) {
     fun describe(): String {
-        return if (action == VoiceCommandAction.OPEN_APP && !targetAppName.isNullOrBlank()) {
-            "Abrir $targetAppName"
-        } else {
-            action.label
+        return when {
+            action == VoiceCommandAction.OPEN_APP && !targetAppName.isNullOrBlank() ->
+                "Abrir $targetAppName"
+            (action == VoiceCommandAction.CALL_PHONE || action == VoiceCommandAction.CALL_WHATSAPP) &&
+                !targetContactName.isNullOrBlank() ->
+                "${action.label}: $targetContactName"
+            action == VoiceCommandAction.CALL_PHONE || action == VoiceCommandAction.CALL_WHATSAPP ->
+                "${action.label} (por nombre hablado)"
+            else -> action.label
         }
     }
 }
@@ -109,7 +118,9 @@ object VoiceAssistantConfig {
                         phrase = obj.optString("phrase", ""),
                         action = VoiceCommandAction.fromId(obj.optString("action")),
                         targetPackage = obj.optString("targetPackage", "").ifBlank { null },
-                        targetAppName = obj.optString("targetAppName", "").ifBlank { null }
+                        targetAppName = obj.optString("targetAppName", "").ifBlank { null },
+                        targetContactName = obj.optString("targetContactName", "").ifBlank { null },
+                        targetPhone = obj.optString("targetPhone", "").ifBlank { null }
                     )
                 )
             }
@@ -128,6 +139,8 @@ object VoiceAssistantConfig {
                 put("action", cmd.action.id)
                 put("targetPackage", cmd.targetPackage ?: "")
                 put("targetAppName", cmd.targetAppName ?: "")
+                put("targetContactName", cmd.targetContactName ?: "")
+                put("targetPhone", cmd.targetPhone ?: "")
             }
             array.put(obj)
         }

@@ -8,6 +8,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.EditText
@@ -270,14 +271,104 @@ class MainActivity : AppCompatActivity() {
             .setTitle("1. Elige qué hará el comando")
             .setItems(labels) { _, which ->
                 val selectedAction = actions[which]
-                if (selectedAction == VoiceCommandAction.OPEN_APP) {
-                    showAppSelectorDialog()
-                } else {
-                    showPhrasePromptDialog(selectedAction, null, null)
+                when (selectedAction) {
+                    VoiceCommandAction.OPEN_APP -> showAppSelectorDialog()
+                    VoiceCommandAction.CALL_PHONE,
+                    VoiceCommandAction.CALL_WHATSAPP -> showCallModeDialog(selectedAction)
+                    else -> showPhrasePromptDialog(selectedAction, null, null)
                 }
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    private fun showCallModeDialog(action: VoiceCommandAction) {
+        val options = arrayOf(
+            "Por nombre hablado (ej. \"${if (action == VoiceCommandAction.CALL_WHATSAPP) "whatsapp a" else "llama a"} [nombre]\")",
+            "Elegir un contacto fijo de la agenda"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("¿Cómo quieres elegir el contacto?")
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    ensureCallAndContactsPermissions()
+                    showPhrasePromptDialog(action, null, null, null, null)
+                } else {
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        ensureCallAndContactsPermissions()
+                        Toast.makeText(
+                            this,
+                            "Concede el permiso de contactos y vuelve a intentarlo",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        showContactSelectorDialog(action)
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showContactSelectorDialog(action: VoiceCommandAction) {
+        val contacts = mutableListOf<Pair<String, String>>()
+        val seen = HashSet<String>()
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+        )?.use { cursor ->
+            val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(nameIdx)?.trim().orEmpty()
+                val num = cursor.getString(numIdx)?.trim().orEmpty()
+                if (name.isNotEmpty() && num.isNotEmpty() && seen.add("$name|$num")) {
+                    contacts.add(name to num)
+                }
+            }
+        }
+
+        if (contacts.isEmpty()) {
+            Toast.makeText(this, "No se encontraron contactos con número", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val labels = contacts.map { "${it.first} (${it.second})" }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Elige el contacto")
+            .setItems(labels) { _, which ->
+                val (name, phone) = contacts[which]
+                ensureCallAndContactsPermissions()
+                showPhrasePromptDialog(action, null, null, name, phone)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun ensureCallAndContactsPermissions() {
+        val missing = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(Manifest.permission.READ_CONTACTS)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(Manifest.permission.CALL_PHONE)
+        }
+        if (missing.isNotEmpty()) {
+            requestPermissionsLauncher.launch(missing.toTypedArray())
+        }
     }
 
     private fun showAppSelectorDialog() {
@@ -313,13 +404,23 @@ class MainActivity : AppCompatActivity() {
     private fun showPhrasePromptDialog(
         action: VoiceCommandAction,
         targetPackage: String?,
-        targetAppName: String?
+        targetAppName: String?,
+        targetContactName: String? = null,
+        targetPhone: String? = null
     ) {
         val input = EditText(this).apply {
-            hint = if (action == VoiceCommandAction.OPEN_APP && targetAppName != null) {
-                "Ej: abre ${targetAppName.lowercase()}"
-            } else {
-                "Ej: qué hora es"
+            hint = when {
+                action == VoiceCommandAction.OPEN_APP && targetAppName != null ->
+                    "Ej: abre ${targetAppName.lowercase()}"
+                action == VoiceCommandAction.CALL_PHONE && targetContactName != null ->
+                    "Ej: llama a ${targetContactName.lowercase()}"
+                action == VoiceCommandAction.CALL_WHATSAPP && targetContactName != null ->
+                    "Ej: whatsapp a ${targetContactName.lowercase()}"
+                action == VoiceCommandAction.CALL_PHONE ->
+                    "Ej: llama a"
+                action == VoiceCommandAction.CALL_WHATSAPP ->
+                    "Ej: llama por whatsapp a"
+                else -> "Ej: qué hora es"
             }
         }
 
@@ -329,10 +430,15 @@ class MainActivity : AppCompatActivity() {
             addView(input)
         }
 
-        val actionSummary = if (action == VoiceCommandAction.OPEN_APP && targetAppName != null) {
-            "Abrir $targetAppName"
-        } else {
-            action.label
+        val actionSummary = when {
+            action == VoiceCommandAction.OPEN_APP && targetAppName != null ->
+                "Abrir $targetAppName"
+            (action == VoiceCommandAction.CALL_PHONE || action == VoiceCommandAction.CALL_WHATSAPP) &&
+                targetContactName != null ->
+                "${action.label}: $targetContactName"
+            action == VoiceCommandAction.CALL_PHONE || action == VoiceCommandAction.CALL_WHATSAPP ->
+                "${action.label} (di el comando seguido del nombre)"
+            else -> action.label
         }
 
         MaterialAlertDialogBuilder(this)
@@ -353,7 +459,9 @@ class MainActivity : AppCompatActivity() {
                     phrase = phrase,
                     action = action,
                     targetPackage = targetPackage,
-                    targetAppName = targetAppName
+                    targetAppName = targetAppName,
+                    targetContactName = targetContactName,
+                    targetPhone = targetPhone
                 )
                 VoiceAssistantConfig.addCommand(this, newCmd)
                 refreshCommandList()
@@ -413,6 +521,12 @@ class MainActivity : AppCompatActivity() {
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permsToRequest.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            permsToRequest.add(Manifest.permission.CALL_PHONE)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            permsToRequest.add(Manifest.permission.READ_CONTACTS)
         }
 
         if (permsToRequest.isNotEmpty()) {
