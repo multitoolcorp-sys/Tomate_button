@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Tomate Button Control</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <div class="card">
+    <h1>Tomate Button Control</h1>
+    <div id="statusBadge" class="status-pill">Detenido</div>
+    <div class="row" style="margin-top: 12px;">
+      <button id="btnToggleService" class="grow">Activar Escucha</button>
+      <button id="btnTestFlash" class="secondary">Linterna</button>
+    </div>
+    <div class="row" style="margin-top: 10px; justify-content: space-between;">
+      <span id="tvWebVersion" class="muted">Interfaz web v1</span>
+      <button id="btnSyncWeb" class="ghost">Sincronizar web</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Acciones por Toques</h2>
+    <label class="field">1 toque <select id="tap1"></select></label>
+    <label class="field">2 toques <select id="tap2"></select></label>
+    <label class="field">3 toques <select id="tap3"></select></label>
+    <label class="field">4 toques <select id="tap4"></select></label>
+  </div>
+
+  <div class="card">
+    <h2>Asistente de Voz (Sin IA)</h2>
+    <label class="field">
+      Nombre del asistente (ej. jarvis)
+      <input id="etAssistantName" type="text" placeholder="jarvis" />
+    </label>
+    <label class="field">
+      Ciudad para el clima (opcional)
+      <input id="etWeatherCity" type="text" placeholder="Automática por IP" />
+    </label>
+    <div class="switch-row">
+      <span>Escucha continua (di nombre + comando)</span>
+      <input id="swAlwaysListening" type="checkbox" />
+    </div>
+    <div class="switch-row">
+      <span>Responder hablando (TTS)</span>
+      <input id="swSpeak" type="checkbox" />
+    </div>
+    <div class="row" style="margin: 10px 0;">
+      <button id="btnCreateCmd" class="grow">+ Crear comando</button>
+      <button id="btnTestVoice" class="secondary">Probar voz</button>
+    </div>
+    <div class="muted" style="margin-bottom: 6px;">Comandos configurados (toca para eliminar):</div>
+    <div id="commandList"></div>
+  </div>
+
+  <div class="card">
+    <h2>Ajustes de Detección</h2>
+    <label class="field">
+      Ventana entre toques: <strong id="tvTapWindow">650 ms</strong>
+      <input id="sliderTapWindow" type="range" min="300" max="1100" step="50" />
+    </label>
+    <div class="switch-row">
+      <span>Vibrar al detectar toques</span>
+      <input id="swVibrate" type="checkbox" />
+    </div>
+    <div class="switch-row">
+      <span>Audio silencioso activo (prioridad botón)</span>
+      <input id="swKeepAlive" type="checkbox" />
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+      <h2 style="margin: 0;">Registro en Vivo</h2>
+      <button id="btnClearLogs" class="ghost">Limpiar</button>
+    </div>
+    <div id="tvLogs" class="logs">Sin eventos aún.</div>
+  </div>
+
+  <div id="modalBackdrop" class="modal-backdrop">
+    <div class="modal">
+      <h2 id="modalTitle">Seleccionar</h2>
+      <div id="modalBody"></div>
+      <div class="row" style="margin-top: 12px; justify-content: flex-end;">
+        <button id="modalCancel" class="ghost">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
