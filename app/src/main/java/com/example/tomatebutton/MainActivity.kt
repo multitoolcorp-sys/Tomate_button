@@ -22,8 +22,10 @@ import com.google.android.material.slider.Slider
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvStatus: TextView
+    private lateinit var tvVersion: TextView
     private lateinit var btnToggleService: MaterialButton
     private lateinit var btnTestFlash: MaterialButton
+    private lateinit var btnCheckUpdates: MaterialButton
     private lateinit var tvTapWindow: TextView
     private lateinit var sliderTapWindow: Slider
     private lateinit var switchVibrate: MaterialSwitch
@@ -48,8 +50,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         tvStatus = findViewById(R.id.tvStatus)
+        tvVersion = findViewById(R.id.tvVersion)
         btnToggleService = findViewById(R.id.btnToggleService)
         btnTestFlash = findViewById(R.id.btnTestFlash)
+        btnCheckUpdates = findViewById(R.id.btnCheckUpdates)
         tvTapWindow = findViewById(R.id.tvTapWindow)
         sliderTapWindow = findViewById(R.id.sliderTapWindow)
         switchVibrate = findViewById(R.id.switchVibrate)
@@ -64,6 +68,8 @@ class MainActivity : AppCompatActivity() {
 
         setupControls()
         refreshServiceUi()
+        tvVersion.text = "Versión ${AppUpdater.getCurrentVersionName(this)}"
+        AppUpdater.checkForUpdates(this, manual = false)
     }
 
     override fun onStart() {
@@ -105,6 +111,10 @@ class MainActivity : AppCompatActivity() {
 
         btnTestFlash.setOnClickListener {
             toggleTestFlashlight()
+        }
+
+        btnCheckUpdates.setOnClickListener {
+            AppUpdater.checkForUpdates(this, manual = true)
         }
 
         val currentWindow = ButtonConfig.getTapWindowMs(this)

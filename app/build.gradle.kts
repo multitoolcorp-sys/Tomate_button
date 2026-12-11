@@ -7,12 +7,15 @@ android {
     namespace = "com.example.tomatebutton"
     compileSdk = 34
 
+    val ciVersionCode = project.findProperty("versionCode")?.toString()?.toIntOrNull() ?: 1
+    val ciCommitSha = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
+
     defaultConfig {
         applicationId = "com.example.tomatebutton"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = ciVersionCode
+        versionName = "1.$ciVersionCode ($ciCommitSha)"
     }
 
     buildTypes {
