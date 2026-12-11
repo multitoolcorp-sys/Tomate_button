@@ -240,7 +240,7 @@ class VoiceCommandExecutor(
         }
         val grouped = list.groupingBy { it.appName }.eachCount()
         val summary = grouped.entries.take(5).joinToString(", ") { "${it.value} de ${it.key}" }
-        val msg = "Tienes ${list.size} notificaciones: $summary"
+        val msg = "Tienes ${list.size} notificaciones: $summary. Di leer seguido de la aplicación."
         ServiceState.addLog(msg)
         respond(msg)
     }
@@ -256,19 +256,42 @@ class VoiceCommandExecutor(
             return
         }
 
-        val extra = extractDynamicTarget(spokenNormalized, command.phrase)
-        val chosen = if (extra.isNotBlank()) {
-            val numberMatch = Regex("\\b(\\d+)\\b").find(extra)?.groupValues?.get(1)?.toIntOrNull()
-            if (numberMatch != null && numberMatch in 1..list.size) {
-                list[numberMatch - 1]
+        val rawExtra = extractDynamicTarget(spokenNormalized, command.phrase)
+        val stopWords = setOf(
+            "la", "el", "los", "las", "de", "del", "una", "un",
+            "notificacion", "notificaciones", "mensaje", "mensajes", "app", "aplicacion"
+        )
+        val tokens = rawExtra.split(" ")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it !in stopWords }
+
+        val chosen: StoredNotification? = if (tokens.isNotEmpty()) {
+            val cleanQuery = tokens.joinToString(" ")
+            val numberMatch = Regex("\\b(\\d+)\\b").find(cleanQuery)?.groupValues?.get(1)?.toIntOrNull()
+            val ordinalIndex = when {
+                numberMatch != null -> numberMatch - 1
+                cleanQuery.contains("primera") || cleanQuery.contains("ultimo") || cleanQuery.contains("ultima") -> 0
+                cleanQuery.contains("segunda") -> 1
+                cleanQuery.contains("tercera") -> 2
+                else -> -1
+            }
+
+            if (ordinalIndex in list.indices) {
+                list[ordinalIndex]
             } else {
-                list.firstOrNull {
-                    VoiceAssistantConfig.normalizeText(it.appName).contains(extra) ||
-                        VoiceAssistantConfig.normalizeText(it.title).contains(extra)
-                } ?: list.first()
+                findBestNotification(list, tokens, cleanQuery)
             }
         } else {
             list.first()
+        }
+
+        if (chosen == null) {
+            val availableApps = list.map { it.appName }.distinct().take(4).joinToString(", ")
+            val queryLabel = tokens.joinToString(" ")
+            val msg = "No encontré notificaciones de $queryLabel. Tienes de: $availableApps"
+            ServiceState.addLog(msg)
+            respond(msg)
+            return
         }
 
         val bodyPart = if (chosen.text.isNotBlank()) chosen.text else "sin descripción"
@@ -276,6 +299,42 @@ class VoiceCommandExecutor(
         val msg = "Notificación de ${chosen.appName}: $titlePart$bodyPart"
         ServiceState.addLog(msg)
         respond(msg)
+    }
+
+    private fun findBestNotification(
+        list: List<StoredNotification>,
+        tokens: List<String>,
+        cleanQuery: String
+    ): StoredNotification? {
+        var best: StoredNotification? = null
+        var bestScore = 0
+
+        for (item in list) {
+            val app = VoiceAssistantConfig.normalizeText(item.appName)
+            val title = VoiceAssistantConfig.normalizeText(item.title)
+            val text = VoiceAssistantConfig.normalizeText(item.text)
+            val pkg = VoiceAssistantConfig.normalizeText(item.packageName)
+
+            var score = 0
+            if (app == cleanQuery) score += 100
+            else if (app.contains(cleanQuery)) score += 70
+            else if (pkg.contains(cleanQuery)) score += 50
+
+            if (title.contains(cleanQuery)) score += 45
+            if (text.contains(cleanQuery)) score += 25
+
+            for (t in tokens) {
+                if (app.contains(t)) score += 30
+                if (title.contains(t)) score += 20
+                if (text.contains(t)) score += 10
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                best = item
+            }
+        }
+        return if (bestScore > 0) best else null
     }
 
     private fun setTimerFromSpeech(command: VoiceCommand, spokenNormalized: String) {

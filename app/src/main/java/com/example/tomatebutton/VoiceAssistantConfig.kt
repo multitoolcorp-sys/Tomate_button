@@ -296,6 +296,16 @@ object VoiceAssistantConfig {
             id = UUID.randomUUID().toString(),
             phrase = "enciende la linterna",
             action = VoiceCommandAction.TOGGLE_FLASHLIGHT
+        ),
+        VoiceCommand(
+            id = UUID.randomUUID().toString(),
+            phrase = "lista notificaciones",
+            action = VoiceCommandAction.LIST_NOTIFICATIONS
+        ),
+        VoiceCommand(
+            id = UUID.randomUUID().toString(),
+            phrase = "leer",
+            action = VoiceCommandAction.READ_NOTIFICATION
         )
     )
 
