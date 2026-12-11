@@ -8,8 +8,9 @@ import java.util.UUID
 
 enum class VoiceCommandAction(val id: String, val label: String) {
     OPEN_APP("open_app", "Abrir aplicación"),
-    CALL_PHONE("call_phone", "Llamar por teléfono"),
+    CALL_PHONE("call_phone", "Llamar por teléfono (Normal)"),
     CALL_WHATSAPP("call_whatsapp", "Llamar por WhatsApp"),
+    CALL_AUTO("call_auto", "Llamar (WhatsApp si permite, si no Normal)"),
     TELL_TIME("tell_time", "Decir la hora"),
     TELL_DATE("tell_date", "Decir la fecha"),
     TELL_WEATHER("tell_weather", "Clima y temperatura"),
@@ -39,10 +40,14 @@ data class VoiceCommand(
         return when {
             action == VoiceCommandAction.OPEN_APP && !targetAppName.isNullOrBlank() ->
                 "Abrir $targetAppName"
-            (action == VoiceCommandAction.CALL_PHONE || action == VoiceCommandAction.CALL_WHATSAPP) &&
+            (action == VoiceCommandAction.CALL_PHONE ||
+                action == VoiceCommandAction.CALL_WHATSAPP ||
+                action == VoiceCommandAction.CALL_AUTO) &&
                 !targetContactName.isNullOrBlank() ->
                 "${action.label}: $targetContactName"
-            action == VoiceCommandAction.CALL_PHONE || action == VoiceCommandAction.CALL_WHATSAPP ->
+            action == VoiceCommandAction.CALL_PHONE ||
+                action == VoiceCommandAction.CALL_WHATSAPP ||
+                action == VoiceCommandAction.CALL_AUTO ->
                 "${action.label} (por nombre hablado)"
             else -> action.label
         }

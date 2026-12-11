@@ -274,7 +274,8 @@ class MainActivity : AppCompatActivity() {
                 when (selectedAction) {
                     VoiceCommandAction.OPEN_APP -> showAppSelectorDialog()
                     VoiceCommandAction.CALL_PHONE,
-                    VoiceCommandAction.CALL_WHATSAPP -> showCallModeDialog(selectedAction)
+                    VoiceCommandAction.CALL_WHATSAPP,
+                    VoiceCommandAction.CALL_AUTO -> showCallModeDialog(selectedAction)
                     else -> showPhrasePromptDialog(selectedAction, null, null)
                 }
             }
@@ -313,7 +314,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showContactSelectorDialog(action: VoiceCommandAction) {
-        val contacts = mutableListOf<Pair<String, String>>()
+        val whatsappNames = HashSet<String>()
+        contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(ContactsContract.Data.DISPLAY_NAME),
+            "${ContactsContract.Data.MIMETYPE} = ?",
+            arrayOf("vnd.android.cursor.item/vnd.com.whatsapp.voip.call"),
+            null
+        )?.use { cursor ->
+            val nameIdx = cursor.getColumnIndex(ContactsContract.Data.DISPLAY_NAME)
+            while (cursor.moveToNext()) {
+                val waName = cursor.getString(nameIdx)?.trim().orEmpty()
+                if (waName.isNotEmpty()) {
+                    whatsappNames.add(VoiceAssistantConfig.normalizeText(waName))
+                }
+            }
+        }
+
+        val contacts = mutableListOf<Triple<String, String, Boolean>>()
         val seen = HashSet<String>()
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
@@ -332,7 +350,8 @@ class MainActivity : AppCompatActivity() {
                 val name = cursor.getString(nameIdx)?.trim().orEmpty()
                 val num = cursor.getString(numIdx)?.trim().orEmpty()
                 if (name.isNotEmpty() && num.isNotEmpty() && seen.add("$name|$num")) {
-                    contacts.add(name to num)
+                    val hasWa = whatsappNames.contains(VoiceAssistantConfig.normalizeText(name))
+                    contacts.add(Triple(name, num, hasWa))
                 }
             }
         }
@@ -342,13 +361,30 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val labels = contacts.map { "${it.first} (${it.second})" }.toTypedArray()
+        val labels = contacts.map { (name, num, hasWa) ->
+            val tag = if (hasWa) "WhatsApp ✓" else "Solo normal"
+            "$name ($num) • $tag"
+        }.toTypedArray()
+
         MaterialAlertDialogBuilder(this)
             .setTitle("Elige el contacto")
             .setItems(labels) { _, which ->
-                val (name, phone) = contacts[which]
+                val (name, phone, hasWa) = contacts[which]
                 ensureCallAndContactsPermissions()
-                showPhrasePromptDialog(action, null, null, name, phone)
+                if (action == VoiceCommandAction.CALL_WHATSAPP && !hasWa) {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Sin WhatsApp detectado")
+                        .setMessage("$name aparece como \"Solo normal\" en tu agenda. ¿Quieres usar Llamada normal en su lugar?")
+                        .setPositiveButton("Usar llamada normal") { _, _ ->
+                            showPhrasePromptDialog(VoiceCommandAction.CALL_PHONE, null, null, name, phone)
+                        }
+                        .setNegativeButton("Mantener WhatsApp") { _, _ ->
+                            showPhrasePromptDialog(action, null, null, name, phone)
+                        }
+                        .show()
+                } else {
+                    showPhrasePromptDialog(action, null, null, name, phone)
+                }
             }
             .setNegativeButton("Cancelar", null)
             .show()
@@ -416,10 +452,14 @@ class MainActivity : AppCompatActivity() {
                     "Ej: llama a ${targetContactName.lowercase()}"
                 action == VoiceCommandAction.CALL_WHATSAPP && targetContactName != null ->
                     "Ej: whatsapp a ${targetContactName.lowercase()}"
+                action == VoiceCommandAction.CALL_AUTO && targetContactName != null ->
+                    "Ej: llama a ${targetContactName.lowercase()}"
                 action == VoiceCommandAction.CALL_PHONE ->
                     "Ej: llama a"
                 action == VoiceCommandAction.CALL_WHATSAPP ->
                     "Ej: llama por whatsapp a"
+                action == VoiceCommandAction.CALL_AUTO ->
+                    "Ej: llama a"
                 else -> "Ej: qué hora es"
             }
         }
@@ -433,10 +473,14 @@ class MainActivity : AppCompatActivity() {
         val actionSummary = when {
             action == VoiceCommandAction.OPEN_APP && targetAppName != null ->
                 "Abrir $targetAppName"
-            (action == VoiceCommandAction.CALL_PHONE || action == VoiceCommandAction.CALL_WHATSAPP) &&
+            (action == VoiceCommandAction.CALL_PHONE ||
+                action == VoiceCommandAction.CALL_WHATSAPP ||
+                action == VoiceCommandAction.CALL_AUTO) &&
                 targetContactName != null ->
                 "${action.label}: $targetContactName"
-            action == VoiceCommandAction.CALL_PHONE || action == VoiceCommandAction.CALL_WHATSAPP ->
+            action == VoiceCommandAction.CALL_PHONE ||
+                action == VoiceCommandAction.CALL_WHATSAPP ||
+                action == VoiceCommandAction.CALL_AUTO ->
                 "${action.label} (di el comando seguido del nombre)"
             else -> action.label
         }

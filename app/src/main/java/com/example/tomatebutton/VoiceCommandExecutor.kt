@@ -144,6 +144,7 @@ class VoiceCommandExecutor(
             VoiceCommandAction.OPEN_APP -> openTargetApp(command)
             VoiceCommandAction.CALL_PHONE -> callByPhone(command, spokenNormalized)
             VoiceCommandAction.CALL_WHATSAPP -> callByWhatsApp(command, spokenNormalized)
+            VoiceCommandAction.CALL_AUTO -> callSmart(command, spokenNormalized)
             VoiceCommandAction.TELL_TIME -> tellTime()
             VoiceCommandAction.TELL_DATE -> tellDate()
             VoiceCommandAction.TELL_WEATHER -> tellWeather()
@@ -216,6 +217,51 @@ class VoiceCommandExecutor(
         }
     }
 
+    private fun callSmart(command: VoiceCommand, spokenNormalized: String) {
+        val queryName = if (!command.targetContactName.isNullOrBlank()) {
+            command.targetContactName
+        } else {
+            extractDynamicTarget(spokenNormalized, command.phrase)
+        }
+
+        if (queryName.isBlank()) {
+            respond("Dime a quién quieres llamar")
+            return
+        }
+
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+            == PackageManager.PERMISSION_GRANTED
+        ) {
+            val waMatch = findWhatsAppVoipContact(queryName)
+            if (waMatch != null && tryLaunchWhatsAppCall(waMatch.first, waMatch.second)) {
+                return
+            }
+        }
+
+        callByPhone(command, spokenNormalized)
+    }
+
+    private fun tryLaunchWhatsAppCall(displayName: String, dataId: Long): Boolean {
+        val uri = Uri.parse("content://com.android.contacts/data/$dataId")
+        val mime = "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
+        val packagesToTry = listOf("com.whatsapp", "com.whatsapp.w4b", null)
+
+        for (pkg in packagesToTry) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime)
+                    if (pkg != null) setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                respond("Llamando por WhatsApp a $displayName")
+                return true
+            } catch (_: Exception) {
+            }
+        }
+        return false
+    }
+
     private fun callByWhatsApp(command: VoiceCommand, spokenNormalized: String) {
         val queryName = if (!command.targetContactName.isNullOrBlank()) {
             command.targetContactName
@@ -241,27 +287,9 @@ class VoiceCommandExecutor(
             return
         }
 
-        val (displayName, dataId) = match
-        val uri = Uri.parse("content://com.android.contacts/data/$dataId")
-        val mime = "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
-        val packagesToTry = listOf("com.whatsapp", "com.whatsapp.w4b", null)
-
-        for (pkg in packagesToTry) {
-            try {
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, mime)
-                    if (pkg != null) setPackage(pkg)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-                respond("Llamando por WhatsApp a $displayName")
-                return
-            } catch (_: Exception) {
-                // Intentar siguiente variante de paquete
-            }
+        if (!tryLaunchWhatsAppCall(match.first, match.second)) {
+            respond("No se pudo abrir WhatsApp para llamar a ${match.first}")
         }
-
-        respond("No se pudo abrir WhatsApp para llamar a $displayName")
     }
 
     private fun extractDynamicTarget(spokenNormalized: String, commandPhrase: String): String {
