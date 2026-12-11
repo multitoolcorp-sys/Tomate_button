@@ -18,13 +18,29 @@ android {
         versionName = "1.$ciVersionCode ($ciCommitSha)"
     }
 
+    val keystorePath = System.getenv("KEYSTORE_FILE")
+    if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
+        signingConfigs {
+            create("ciSigning") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfigs.findByName("ciSigning")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfigs.findByName("ciSigning")?.let { signingConfig = it }
         }
     }
     compileOptions {
