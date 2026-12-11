@@ -9,7 +9,8 @@ enum class ButtonAction(val id: String, val label: String) {
     CAMERA("camera", "Abrir Cámara"),
     FIND_PHONE("find_phone", "Alerta sonora (Buscar teléfono)"),
     MEDIA_PLAY_PAUSE("media_play_pause", "Música: Reproducir / Pausar"),
-    MEDIA_NEXT("media_next", "Música: Siguiente canción");
+    MEDIA_NEXT("media_next", "Música: Siguiente canción"),
+    VOICE_COMMAND("voice_command", "Asistente de voz (Escuchar comando)");
 
     companion object {
         fun fromId(id: String?): ButtonAction {
@@ -36,7 +37,7 @@ object ButtonConfig {
         1 -> ButtonAction.TOAST
         2 -> ButtonAction.FLASHLIGHT
         3 -> ButtonAction.CAMERA
-        4 -> ButtonAction.FIND_PHONE
+        4 -> ButtonAction.VOICE_COMMAND
         else -> ButtonAction.NONE
     }
 

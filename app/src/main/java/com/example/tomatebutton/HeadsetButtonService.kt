@@ -1,5 +1,6 @@
 package com.example.tomatebutton
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
@@ -15,6 +17,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -22,12 +25,16 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.MediaStore
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.util.Log
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.media.session.MediaButtonReceiver
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -88,18 +95,34 @@ class HeadsetButtonService : Service() {
     companion object {
         const val ACTION_STOP = "com.example.tomatebutton.ACTION_STOP"
         const val ACTION_REFRESH_CONFIG = "com.example.tomatebutton.ACTION_REFRESH_CONFIG"
+        const val ACTION_START_VOICE_ONCE = "com.example.tomatebutton.ACTION_START_VOICE_ONCE"
         private const val CHANNEL_ID = "tomate_button_channel"
         private const val NOTIFICATION_ID = 1001
         private const val TAG = "TomateButton"
     }
 
     private lateinit var mediaSession: MediaSessionCompat
+    private lateinit var voiceExecutor: VoiceCommandExecutor
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isListening = false
+    private var singleShotVoiceMode = false
+
     private var silentTrack: AudioTrack? = null
     private var isFlashOn = false
     private var torchCameraId: String? = null
 
     private var tapCount = 0
     private val handler = Handler(Looper.getMainLooper())
+
+    private val restartAlwaysListeningRunnable = Runnable {
+        if (ServiceState.isRunning &&
+            VoiceAssistantConfig.isAlwaysListening(this) &&
+            !singleShotVoiceMode &&
+            !isListening
+        ) {
+            startVoiceListening(singleShot = false)
+        }
+    }
 
     private val executeActionRunnable = Runnable {
         val totalTaps = tapCount
@@ -118,6 +141,13 @@ class HeadsetButtonService : Service() {
     override fun onCreate() {
         super.onCreate()
         initTorchCamera()
+        voiceExecutor = VoiceCommandExecutor(
+            context = this,
+            onToggleFlashlight = { toggleFlashlight() },
+            onMediaPlayPause = { forwardMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
+            onMediaNext = { forwardMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) },
+            onFindPhone = { playAlertTone() }
+        )
         startForegroundServiceNotification()
         if (ButtonConfig.isKeepAliveEnabled(this)) {
             startSilentAudioKeepAlive()
@@ -125,6 +155,9 @@ class HeadsetButtonService : Service() {
         setupMediaSession()
         ServiceState.setRunning(true)
         ServiceState.addLog("Servicio iniciado y escuchando")
+        if (VoiceAssistantConfig.isAlwaysListening(this)) {
+            handler.postDelayed(restartAlwaysListeningRunnable, 500L)
+        }
     }
 
     private fun initTorchCamera() {
@@ -242,6 +275,137 @@ class HeadsetButtonService : Service() {
             }
             ButtonAction.MEDIA_PLAY_PAUSE -> forwardMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             ButtonAction.MEDIA_NEXT -> forwardMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            ButtonAction.VOICE_COMMAND -> startVoiceListening(singleShot = true)
+        }
+    }
+
+    private fun startVoiceListening(singleShot: Boolean) {
+        handler.post {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ServiceState.addLog("Permiso de micrófono no concedido")
+                showToast("Falta permiso de micrófono para comandos de voz")
+                return@post
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                ServiceState.addLog("Reconocimiento de voz no disponible en este dispositivo")
+                showToast("Reconocimiento de voz no disponible")
+                return@post
+            }
+
+            handler.removeCallbacks(restartAlwaysListeningRunnable)
+            singleShotVoiceMode = singleShot
+
+            if (singleShot) {
+                try {
+                    speechRecognizer?.cancel()
+                } catch (_: Exception) {
+                }
+                isListening = false
+                playShortBeep()
+                ServiceState.addLog("Escuchando comando de voz (sin nombre)...")
+            }
+
+            ensureSpeechRecognizer()
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            }
+
+            try {
+                isListening = true
+                speechRecognizer?.startListening(intent)
+            } catch (e: Exception) {
+                isListening = false
+                Log.e(TAG, "Error iniciando reconocimiento de voz", e)
+            }
+        }
+    }
+
+    private fun ensureSpeechRecognizer() {
+        if (speechRecognizer != null) return
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {
+                    isListening = false
+                }
+
+                override fun onError(error: Int) {
+                    isListening = false
+                    val wasSingleShot = singleShotVoiceMode
+                    singleShotVoiceMode = false
+                    if (wasSingleShot) {
+                        ServiceState.addLog("Voz sin respuesta (código $error)")
+                    }
+                    if (error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
+                        VoiceAssistantConfig.isAlwaysListening(this@HeadsetButtonService)
+                    ) {
+                        handler.postDelayed(restartAlwaysListeningRunnable, 700L)
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    isListening = false
+                    val matches = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.toList()
+                        ?: emptyList()
+                    val wasSingleShot = singleShotVoiceMode
+                    singleShotVoiceMode = false
+
+                    voiceExecutor.processRecognizedTexts(
+                        candidates = matches,
+                        requireWakeWord = !wasSingleShot
+                    )
+
+                    if (VoiceAssistantConfig.isAlwaysListening(this@HeadsetButtonService)) {
+                        handler.postDelayed(
+                            restartAlwaysListeningRunnable,
+                            if (wasSingleShot) 1200L else 450L
+                        )
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+    }
+
+    private fun stopVoiceListening() {
+        handler.post {
+            handler.removeCallbacks(restartAlwaysListeningRunnable)
+            singleShotVoiceMode = false
+            isListening = false
+            try {
+                speechRecognizer?.stopListening()
+                speechRecognizer?.cancel()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun playShortBeep() {
+        try {
+            val toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
+            toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 140)
+            handler.postDelayed({
+                try {
+                    toneGen.release()
+                } catch (_: Exception) {
+                }
+            }, 250L)
+        } catch (_: Exception) {
         }
     }
 
@@ -429,6 +593,14 @@ class HeadsetButtonService : Service() {
                 } else {
                     stopSilentAudioKeepAlive()
                 }
+                if (VoiceAssistantConfig.isAlwaysListening(this)) {
+                    handler.postDelayed(restartAlwaysListeningRunnable, 300L)
+                } else {
+                    stopVoiceListening()
+                }
+            }
+            ACTION_START_VOICE_ONCE -> {
+                startVoiceListening(singleShot = true)
             }
             else -> {
                 MediaButtonReceiver.handleIntent(mediaSession, intent)
@@ -440,6 +612,12 @@ class HeadsetButtonService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        try {
+            speechRecognizer?.destroy()
+            speechRecognizer = null
+        } catch (_: Exception) {
+        }
+        voiceExecutor.shutdown()
         try {
             val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
             cameraManager.unregisterTorchCallback(torchCallback)
