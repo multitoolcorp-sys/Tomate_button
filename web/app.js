@@ -212,17 +212,41 @@
   $("selectMic").onchange = (e) => bridge.setSelectedMicId(Number(e.target.value));
   $("swAlwaysListening").onchange = (e) => bridge.setAlwaysListening(e.target.checked);
   $("swSpeak").onchange = (e) => bridge.setSpeakResponses(e.target.checked);
+  function requireGeminiBridge() {
+    if (typeof bridge.setGeminiEnabled !== "function" || typeof bridge.testGemini !== "function") {
+      alert("Tu APK actual es anterior a Gemini IA. Descarga e instala el último APK desde GitHub Releases.");
+      return false;
+    }
+    return true;
+  }
+
   $("btnModeLocal").onclick = () => {
+    if (!requireGeminiBridge()) return;
     bridge.setGeminiEnabled(false);
     renderVoiceMode(false);
   };
   $("btnModeGemini").onclick = () => {
+    if (!requireGeminiBridge()) return;
     bridge.setGeminiEnabled(true);
     renderVoiceMode(true);
   };
-  $("etGeminiKey").oninput = (e) => bridge.setGeminiApiKey(e.target.value);
-  $("selectGeminiModel").onchange = (e) => bridge.setGeminiModel(e.target.value);
-  $("btnTestGemini").onclick = () => bridge.testGemini();
+  $("etGeminiKey").oninput = (e) => {
+    if (typeof bridge.setGeminiApiKey === "function") bridge.setGeminiApiKey(e.target.value);
+  };
+  $("selectGeminiModel").onchange = (e) => {
+    if (typeof bridge.setGeminiModel === "function") bridge.setGeminiModel(e.target.value);
+  };
+  $("btnTestGemini").onclick = () => {
+    if (!requireGeminiBridge()) return;
+    const key = ($("etGeminiKey").value || "").trim();
+    if (!key) {
+      $("tvGeminiStatus").textContent = "Pega primero tu Gemini API Key.";
+      return;
+    }
+    bridge.setGeminiApiKey(key);
+    $("tvGeminiStatus").textContent = "Probando conexión con Gemini...";
+    bridge.testGemini();
+  };
 
   $("sliderTapWindow").oninput = (e) => {
     $("tvTapWindow").textContent = e.target.value + " ms";
@@ -484,6 +508,10 @@
     renderService(lastState);
     renderLogs(lastState);
     renderSettings(lastState);
+    const geminiLog = (lastState.logs || []).find((l) => l.includes("Prueba Gemini"));
+    if (geminiLog && $("tvGeminiStatus")) {
+      $("tvGeminiStatus").textContent = geminiLog;
+    }
   };
 
   loadInitial();

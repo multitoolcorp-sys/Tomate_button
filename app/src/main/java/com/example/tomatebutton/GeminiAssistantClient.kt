@@ -30,9 +30,8 @@ object GeminiAssistantClient {
             throw IllegalStateException("API Key de Gemini vacía")
         }
         val model = VoiceAssistantConfig.getGeminiModel(context)
-        val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
         val endpoint =
-            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encodedKey"
+            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
         val systemContext = buildSystemPrompt(context)
         val payload = JSONObject().apply {
@@ -55,6 +54,7 @@ object GeminiAssistantClient {
             readTimeout = 20000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("x-goog-api-key", apiKey)
         }
 
         val responseText = try {
