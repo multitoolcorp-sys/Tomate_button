@@ -74,13 +74,16 @@
     </div>
 
     <div class="card">
-      <h2>Gemini IA (Órdenes Complejas)</h2>
-      <div class="switch-row">
-        <span>Activar Gemini cuando no coincida comando local</span>
-        <input id="swGeminiEnabled" type="checkbox" />
+      <h2>Modo del Asistente de Voz</h2>
+      <div class="chips" style="margin-bottom: 6px;">
+        <button id="btnModeLocal" class="chip active" style="flex: 1;">Modo Local (Sin IA)</button>
+        <button id="btnModeGemini" class="chip" style="flex: 1;">Modo Gemini (Con IA)</button>
       </div>
-      <label class="field" style="margin-top: 8px;">
-        Gemini API Key (AIza...)
+      <div id="tvVoiceModeHint" class="muted" style="margin-bottom: 10px;">
+        Activo: Modo Local (usa solo tus comandos configurados).
+      </div>
+      <label class="field">
+        Gemini API Key (AIza... o AQ...)
         <input id="etGeminiKey" type="text" placeholder="Pega tu clave de aistudio.google.com" />
       </label>
       <label class="field">

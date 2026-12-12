@@ -82,9 +82,17 @@
     renderCommands(state.commands || []);
     renderNotes(state.notes || []);
 
-    $("swGeminiEnabled").checked = !!state.geminiEnabled;
+    renderVoiceMode(!!state.geminiEnabled);
     $("etGeminiKey").value = state.geminiApiKey || "";
     $("selectGeminiModel").value = state.geminiModel || "gemini-2.5-flash";
+  }
+
+  function renderVoiceMode(isGemini) {
+    $("btnModeLocal").classList.toggle("active", !isGemini);
+    $("btnModeGemini").classList.toggle("active", isGemini);
+    $("tvVoiceModeHint").textContent = isGemini
+      ? "Activo: Modo Gemini (IA activada, modo local desactivado)."
+      : "Activo: Modo Local sin IA (IA desactivada, usa tus comandos).";
   }
 
   function renderCommands(commands) {
@@ -204,7 +212,14 @@
   $("selectMic").onchange = (e) => bridge.setSelectedMicId(Number(e.target.value));
   $("swAlwaysListening").onchange = (e) => bridge.setAlwaysListening(e.target.checked);
   $("swSpeak").onchange = (e) => bridge.setSpeakResponses(e.target.checked);
-  $("swGeminiEnabled").onchange = (e) => bridge.setGeminiEnabled(e.target.checked);
+  $("btnModeLocal").onclick = () => {
+    bridge.setGeminiEnabled(false);
+    renderVoiceMode(false);
+  };
+  $("btnModeGemini").onclick = () => {
+    bridge.setGeminiEnabled(true);
+    renderVoiceMode(true);
+  };
   $("etGeminiKey").oninput = (e) => bridge.setGeminiApiKey(e.target.value);
   $("selectGeminiModel").onchange = (e) => bridge.setGeminiModel(e.target.value);
   $("btnTestGemini").onclick = () => bridge.testGemini();

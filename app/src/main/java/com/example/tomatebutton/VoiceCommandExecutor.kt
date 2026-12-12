@@ -56,6 +56,34 @@ class VoiceCommandExecutor(
         if (candidates.isEmpty()) return false
 
         val wakeWord = VoiceAssistantConfig.normalizeText(VoiceAssistantConfig.getAssistantName(context))
+        val useGemini = VoiceAssistantConfig.isGeminiEnabled(context) &&
+            VoiceAssistantConfig.getGeminiApiKey(context).isNotBlank()
+
+        if (useGemini) {
+            for (raw in candidates) {
+                val normalized = VoiceAssistantConfig.normalizeText(raw)
+                if (normalized.isBlank()) continue
+                val prompt = if (requireWakeWord) {
+                    val idx = normalized.indexOf(wakeWord)
+                    if (idx == -1) continue
+                    normalized.substring(idx + wakeWord.length).trim()
+                } else {
+                    raw.trim()
+                }
+                if (prompt.isBlank()) {
+                    if (requireWakeWord) {
+                        ServiceState.addLog("Voz: '$raw' (solo nombre detectado)")
+                        respond("Dime el comando")
+                        return true
+                    }
+                    continue
+                }
+                askGeminiAndExecute(prompt)
+                return true
+            }
+            return false
+        }
+
         val commands = VoiceAssistantConfig.getCommands(context)
         if (commands.isEmpty()) {
             if (!requireWakeWord) {
@@ -63,8 +91,6 @@ class VoiceCommandExecutor(
             }
             return false
         }
-
-        var firstValidCommandText = ""
 
         for (raw in candidates) {
             val normalized = VoiceAssistantConfig.normalizeText(raw)
@@ -87,31 +113,10 @@ class VoiceCommandExecutor(
                 continue
             }
 
-            if (firstValidCommandText.isEmpty()) {
-                firstValidCommandText = raw
-            }
-
             val matched = findBestCommand(commandText, commands)
             if (matched != null) {
                 ServiceState.addLog("Voz reconocida: \"$raw\" -> ${matched.describe()}")
                 executeCommand(matched, commandText)
-                return true
-            }
-        }
-
-        if (firstValidCommandText.isNotBlank() &&
-            VoiceAssistantConfig.isGeminiEnabled(context) &&
-            VoiceAssistantConfig.getGeminiApiKey(context).isNotBlank()
-        ) {
-            val prompt = if (requireWakeWord) {
-                val norm = VoiceAssistantConfig.normalizeText(firstValidCommandText)
-                val idx = norm.indexOf(wakeWord)
-                if (idx != -1) norm.substring(idx + wakeWord.length).trim() else firstValidCommandText
-            } else {
-                firstValidCommandText
-            }
-            if (prompt.isNotBlank()) {
-                askGeminiAndExecute(prompt)
                 return true
             }
         }
