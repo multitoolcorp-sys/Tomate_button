@@ -11,10 +11,12 @@ import android.os.Build
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.webkit.JavascriptInterface
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.Executors
 
 class TomateJsBridge(
     private val activity: MainActivity
@@ -48,6 +50,9 @@ class TomateJsBridge(
             put("alwaysListening", VoiceAssistantConfig.isAlwaysListening(activity))
             put("speakResponses", VoiceAssistantConfig.isSpeakResponsesEnabled(activity))
             put("selectedMicId", VoiceAssistantConfig.getSelectedMicId(activity))
+            put("geminiEnabled", VoiceAssistantConfig.isGeminiEnabled(activity))
+            put("geminiApiKey", VoiceAssistantConfig.getGeminiApiKey(activity))
+            put("geminiModel", VoiceAssistantConfig.getGeminiModel(activity))
             put("microphones", buildMicrophonesArray())
             put("notes", JSONArray(VoiceAssistantConfig.getNotes(activity)))
             put("notificationAccess", NotificationStore.isAccessGranted(activity))
@@ -315,6 +320,43 @@ class TomateJsBridge(
     fun setSelectedMicId(micId: Int) {
         VoiceAssistantConfig.setSelectedMicId(activity, micId)
         ServiceState.addLog("Micrófono seleccionado ID: $micId")
+    }
+
+    @JavascriptInterface
+    fun setGeminiEnabled(enabled: Boolean) {
+        VoiceAssistantConfig.setGeminiEnabled(activity, enabled)
+    }
+
+    @JavascriptInterface
+    fun setGeminiApiKey(key: String) {
+        VoiceAssistantConfig.setGeminiApiKey(activity, key)
+    }
+
+    @JavascriptInterface
+    fun setGeminiModel(model: String) {
+        VoiceAssistantConfig.setGeminiModel(activity, model)
+    }
+
+    @JavascriptInterface
+    fun testGemini() {
+        Executors.newSingleThreadExecutor().execute {
+            try {
+                val res = GeminiAssistantClient.ask(
+                    activity,
+                    "Responde únicamente en reply: Conexión exitosa con Gemini, con actions vacío."
+                )
+                val msg = res.reply.ifBlank { "Conexión exitosa con Gemini" }
+                ServiceState.addLog("Prueba Gemini OK: $msg")
+                activity.runOnUiThread {
+                    Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                ServiceState.addLog("Prueba Gemini ERROR: ${e.message}")
+                activity.runOnUiThread {
+                    Toast.makeText(activity, "Error Gemini: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     @JavascriptInterface

@@ -81,6 +81,10 @@
 
     renderCommands(state.commands || []);
     renderNotes(state.notes || []);
+
+    $("swGeminiEnabled").checked = !!state.geminiEnabled;
+    $("etGeminiKey").value = state.geminiApiKey || "";
+    $("selectGeminiModel").value = state.geminiModel || "gemini-2.5-flash";
   }
 
   function renderCommands(commands) {
@@ -200,6 +204,10 @@
   $("selectMic").onchange = (e) => bridge.setSelectedMicId(Number(e.target.value));
   $("swAlwaysListening").onchange = (e) => bridge.setAlwaysListening(e.target.checked);
   $("swSpeak").onchange = (e) => bridge.setSpeakResponses(e.target.checked);
+  $("swGeminiEnabled").onchange = (e) => bridge.setGeminiEnabled(e.target.checked);
+  $("etGeminiKey").oninput = (e) => bridge.setGeminiApiKey(e.target.value);
+  $("selectGeminiModel").onchange = (e) => bridge.setGeminiModel(e.target.value);
+  $("btnTestGemini").onclick = () => bridge.testGemini();
 
   $("sliderTapWindow").oninput = (e) => {
     $("tvTapWindow").textContent = e.target.value + " ms";

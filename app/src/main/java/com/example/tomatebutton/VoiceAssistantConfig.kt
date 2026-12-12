@@ -72,6 +72,9 @@ object VoiceAssistantConfig {
     private const val KEY_SPEAK_RESPONSES = "speak_responses"
     private const val KEY_WEATHER_CITY = "weather_city"
     private const val KEY_MIC_ID = "selected_mic_id"
+    private const val KEY_GEMINI_ENABLED = "gemini_enabled"
+    private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+    private const val KEY_GEMINI_MODEL = "gemini_model"
     private const val KEY_COMMANDS_JSON = "voice_commands_json"
     private const val KEY_NOTES_JSON = "voice_notes_json"
     private const val KEY_INITIALIZED = "voice_commands_initialized"
@@ -121,6 +124,32 @@ object VoiceAssistantConfig {
 
     fun setSelectedMicId(context: Context, micId: Int) {
         prefs(context).edit().putInt(KEY_MIC_ID, micId).apply()
+    }
+
+    fun isGeminiEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_GEMINI_ENABLED, false)
+    }
+
+    fun setGeminiEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_GEMINI_ENABLED, enabled).apply()
+    }
+
+    fun getGeminiApiKey(context: Context): String {
+        return prefs(context).getString(KEY_GEMINI_API_KEY, "")?.trim() ?: ""
+    }
+
+    fun setGeminiApiKey(context: Context, key: String) {
+        prefs(context).edit().putString(KEY_GEMINI_API_KEY, key.trim()).apply()
+    }
+
+    fun getGeminiModel(context: Context): String {
+        val m = prefs(context).getString(KEY_GEMINI_MODEL, "gemini-2.5-flash")?.trim()
+        return if (m.isNullOrEmpty()) "gemini-2.5-flash" else m
+    }
+
+    fun setGeminiModel(context: Context, model: String) {
+        val clean = model.trim().ifEmpty { "gemini-2.5-flash" }
+        prefs(context).edit().putString(KEY_GEMINI_MODEL, clean).apply()
     }
 
     fun getNotes(context: Context): List<String> {

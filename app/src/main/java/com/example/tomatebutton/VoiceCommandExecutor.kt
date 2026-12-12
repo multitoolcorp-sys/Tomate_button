@@ -64,6 +64,8 @@ class VoiceCommandExecutor(
             return false
         }
 
+        var firstValidCommandText = ""
+
         for (raw in candidates) {
             val normalized = VoiceAssistantConfig.normalizeText(raw)
             if (normalized.isBlank()) continue
@@ -85,10 +87,31 @@ class VoiceCommandExecutor(
                 continue
             }
 
+            if (firstValidCommandText.isEmpty()) {
+                firstValidCommandText = raw
+            }
+
             val matched = findBestCommand(commandText, commands)
             if (matched != null) {
                 ServiceState.addLog("Voz reconocida: \"$raw\" -> ${matched.describe()}")
                 executeCommand(matched, commandText)
+                return true
+            }
+        }
+
+        if (firstValidCommandText.isNotBlank() &&
+            VoiceAssistantConfig.isGeminiEnabled(context) &&
+            VoiceAssistantConfig.getGeminiApiKey(context).isNotBlank()
+        ) {
+            val prompt = if (requireWakeWord) {
+                val norm = VoiceAssistantConfig.normalizeText(firstValidCommandText)
+                val idx = norm.indexOf(wakeWord)
+                if (idx != -1) norm.substring(idx + wakeWord.length).trim() else firstValidCommandText
+            } else {
+                firstValidCommandText
+            }
+            if (prompt.isNotBlank()) {
+                askGeminiAndExecute(prompt)
                 return true
             }
         }
@@ -225,6 +248,86 @@ class VoiceCommandExecutor(
         } catch (e: Exception) {
             Log.e("TomateVoice", "Error iniciando llamada telefónica", e)
             respond("No se pudo iniciar la llamada")
+        }
+    }
+
+    private fun askGeminiAndExecute(prompt: String) {
+        ServiceState.addLog("Gemini: \"$prompt\"")
+        executor.execute {
+            try {
+                val result = GeminiAssistantClient.ask(context, prompt)
+                if (result.reply.isNotBlank()) {
+                    ServiceState.addLog("Gemini -> ${result.reply}")
+                    respond(result.reply)
+                }
+                for (act in result.actions) {
+                    executeGeminiAction(act)
+                }
+            } catch (e: Exception) {
+                Log.e("TomateVoice", "Error consultando Gemini", e)
+                ServiceState.addLog("Error Gemini: ${e.message}")
+                respond("Error con Gemini: ${e.message}")
+            }
+        }
+    }
+
+    private fun executeGeminiAction(act: GeminiAction) {
+        when (act.type) {
+            "toggle_flashlight" -> onToggleFlashlight()
+            "media_play_pause" -> onMediaPlayPause()
+            "media_next" -> onMediaNext()
+            "find_phone" -> onFindPhone()
+            "tell_weather" -> tellWeather()
+            "volume_up" -> adjustVolume(AudioManager.ADJUST_RAISE, "")
+            "volume_down" -> adjustVolume(AudioManager.ADJUST_LOWER, "")
+            "volume_mute" -> adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, "")
+            "add_note" -> if (act.text.isNotBlank()) VoiceAssistantConfig.addNote(context, act.text)
+            "set_timer" -> if (act.seconds > 0) {
+                try {
+                    val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                        putExtra(AlarmClock.EXTRA_LENGTH, act.seconds)
+                        putExtra(AlarmClock.EXTRA_MESSAGE, "Tomate Button")
+                        putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                } catch (_: Exception) {
+                }
+            }
+            "open_app" -> if (act.target.isNotBlank()) openAppByName(act.target)
+            "call_auto" -> if (act.target.isNotBlank()) {
+                val cmd = VoiceCommand("gemini", "", VoiceCommandAction.CALL_AUTO, targetContactName = act.target)
+                callSmart(cmd, act.target)
+            }
+            "call_phone" -> if (act.target.isNotBlank()) {
+                val cmd = VoiceCommand("gemini", "", VoiceCommandAction.CALL_PHONE, targetContactName = act.target)
+                callByPhone(cmd, act.target)
+            }
+            "call_whatsapp" -> if (act.target.isNotBlank()) {
+                val cmd = VoiceCommand("gemini", "", VoiceCommandAction.CALL_WHATSAPP, targetContactName = act.target)
+                callByWhatsApp(cmd, act.target)
+            }
+            "whatsapp_message" -> if (act.target.isNotBlank()) {
+                val cmd = VoiceCommand("gemini", "", VoiceCommandAction.WHATSAPP_MESSAGE, targetContactName = act.target)
+                sendWhatsAppMessage(cmd, act.target)
+            }
+        }
+    }
+
+    private fun openAppByName(appNameQuery: String) {
+        val normQuery = VoiceAssistantConfig.normalizeText(appNameQuery)
+        val pm = context.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val match = pm.queryIntentActivities(launcherIntent, 0).firstOrNull { info ->
+            VoiceAssistantConfig.normalizeText(info.loadLabel(pm).toString()).contains(normQuery)
+        } ?: return
+
+        try {
+            val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (launch != null) context.startActivity(launch)
+        } catch (_: Exception) {
         }
     }
 
@@ -397,7 +500,7 @@ class VoiceCommandExecutor(
                 direction,
                 AudioManager.FLAG_SHOW_UI
             )
-            respond(feedback)
+            if (feedback.isNotEmpty()) respond(feedback)
         } catch (e: Exception) {
             Log.e("TomateVoice", "Error ajustando volumen", e)
         }

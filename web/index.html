@@ -72,6 +72,27 @@
       <h2>Notas Rápidas Guardadas</h2>
       <div id="notesList" class="muted">No hay notas guardadas.</div>
     </div>
+
+    <div class="card">
+      <h2>Gemini IA (Órdenes Complejas)</h2>
+      <div class="switch-row">
+        <span>Activar Gemini cuando no coincida comando local</span>
+        <input id="swGeminiEnabled" type="checkbox" />
+      </div>
+      <label class="field" style="margin-top: 8px;">
+        Gemini API Key (AIza...)
+        <input id="etGeminiKey" type="text" placeholder="Pega tu clave de aistudio.google.com" />
+      </label>
+      <label class="field">
+        Modelo Gemini
+        <select id="selectGeminiModel">
+          <option value="gemini-2.5-flash">gemini-2.5-flash (Rápido)</option>
+          <option value="gemini-2.5-pro">gemini-2.5-pro (Avanzado)</option>
+          <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+        </select>
+      </label>
+      <button id="btnTestGemini" class="secondary" style="width: 100%;">Probar conexión con Gemini</button>
+    </div>
   </section>
 
   <!-- PESTAÑA 3: AJUSTES -->
