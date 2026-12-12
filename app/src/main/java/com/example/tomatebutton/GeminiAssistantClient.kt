@@ -10,6 +10,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+data class GeminiModelInfo(
+    val id: String,
+    val displayName: String
+)
+
 data class GeminiAction(
     val type: String,
     val target: String = "",
@@ -24,12 +29,65 @@ data class GeminiResult(
 
 object GeminiAssistantClient {
 
+    fun listAvailableModels(apiKey: String): List<GeminiModelInfo> {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isBlank()) {
+            throw IllegalStateException("API Key de Gemini vacía")
+        }
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models"
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 15000
+            setRequestProperty("x-goog-api-key", cleanKey)
+        }
+
+        val responseText = try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val errMsg = try {
+                    JSONObject(body).optJSONObject("error")?.optString("message") ?: "HTTP $code"
+                } catch (_: Exception) {
+                    "HTTP $code"
+                }
+                throw IllegalStateException(errMsg)
+            }
+            body
+        } finally {
+            conn.disconnect()
+        }
+
+        val root = JSONObject(responseText)
+        val modelsArray = root.optJSONArray("models") ?: JSONArray()
+        val result = mutableListOf<GeminiModelInfo>()
+        for (i in 0 until modelsArray.length()) {
+            val m = modelsArray.optJSONObject(i) ?: continue
+            val methods = m.optJSONArray("supportedGenerationMethods") ?: continue
+            var supportsGenerate = false
+            for (j in 0 until methods.length()) {
+                if (methods.optString(j) == "generateContent") {
+                    supportsGenerate = true
+                    break
+                }
+            }
+            if (!supportsGenerate) continue
+
+            val rawName = m.optString("name", "").removePrefix("models/").trim()
+            if (rawName.isEmpty()) continue
+            val display = m.optString("displayName", rawName).trim().ifEmpty { rawName }
+            result.add(GeminiModelInfo(id = rawName, displayName = "$display ($rawName)"))
+        }
+        return result
+    }
+
     fun ask(context: Context, userPrompt: String): GeminiResult {
         val apiKey = VoiceAssistantConfig.getGeminiApiKey(context)
         if (apiKey.isBlank()) {
             throw IllegalStateException("API Key de Gemini vacía")
         }
-        val model = VoiceAssistantConfig.getGeminiModel(context)
+        val model = VoiceAssistantConfig.getGeminiModel(context).removePrefix("models/")
         val endpoint =
             "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 

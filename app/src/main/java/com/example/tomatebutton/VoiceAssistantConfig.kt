@@ -75,6 +75,7 @@ object VoiceAssistantConfig {
     private const val KEY_GEMINI_ENABLED = "gemini_enabled"
     private const val KEY_GEMINI_API_KEY = "gemini_api_key"
     private const val KEY_GEMINI_MODEL = "gemini_model"
+    private const val KEY_GEMINI_MODELS_JSON = "gemini_models_json"
     private const val KEY_COMMANDS_JSON = "voice_commands_json"
     private const val KEY_NOTES_JSON = "voice_notes_json"
     private const val KEY_INITIALIZED = "voice_commands_initialized"
@@ -150,6 +151,31 @@ object VoiceAssistantConfig {
     fun setGeminiModel(context: Context, model: String) {
         val clean = model.trim().ifEmpty { "gemini-2.5-flash" }
         prefs(context).edit().putString(KEY_GEMINI_MODEL, clean).apply()
+    }
+
+    fun getAvailableGeminiModels(context: Context): List<GeminiModelInfo> {
+        val raw = prefs(context).getString(KEY_GEMINI_MODELS_JSON, "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = obj.optString("id", "").trim()
+                if (id.isEmpty()) null else GeminiModelInfo(id, obj.optString("displayName", id))
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun setAvailableGeminiModels(context: Context, models: List<GeminiModelInfo>) {
+        val arr = JSONArray()
+        for (m in models) {
+            arr.put(JSONObject().apply {
+                put("id", m.id)
+                put("displayName", m.displayName)
+            })
+        }
+        prefs(context).edit().putString(KEY_GEMINI_MODELS_JSON, arr.toString()).apply()
     }
 
     fun getNotes(context: Context): List<String> {

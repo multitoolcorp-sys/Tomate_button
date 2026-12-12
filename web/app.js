@@ -84,7 +84,27 @@
 
     renderVoiceMode(!!state.geminiEnabled);
     $("etGeminiKey").value = state.geminiApiKey || "";
-    $("selectGeminiModel").value = state.geminiModel || "gemini-2.5-flash";
+    renderGeminiModels(state);
+  }
+
+  function renderGeminiModels(state) {
+    const sel = $("selectGeminiModel");
+    sel.innerHTML = "";
+    const models = state.geminiModels || [];
+    if (!models.length) {
+      const opt = document.createElement("option");
+      opt.value = state.geminiModel || "gemini-2.5-flash";
+      opt.textContent = (state.geminiModel || "gemini-2.5-flash") + " (pulsa Detectar modelos)";
+      sel.appendChild(opt);
+    } else {
+      models.forEach((m) => {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.displayName || m.id;
+        sel.appendChild(opt);
+      });
+    }
+    sel.value = state.geminiModel || (models[0] ? models[0].id : "gemini-2.5-flash");
   }
 
   function renderVoiceMode(isGemini) {
@@ -235,6 +255,20 @@
   };
   $("selectGeminiModel").onchange = (e) => {
     if (typeof bridge.setGeminiModel === "function") bridge.setGeminiModel(e.target.value);
+  };
+  $("btnDetectModels").onclick = () => {
+    if (!requireGeminiBridge() || typeof bridge.fetchGeminiModels !== "function") {
+      alert("Instala el último APK para usar la detección automática de modelos.");
+      return;
+    }
+    const key = ($("etGeminiKey").value || "").trim();
+    if (!key) {
+      $("tvGeminiStatus").textContent = "Pega primero tu Gemini API Key.";
+      return;
+    }
+    bridge.setGeminiApiKey(key);
+    $("tvGeminiStatus").textContent = "Consultando modelos disponibles en tu API...";
+    bridge.fetchGeminiModels();
   };
   $("btnTestGemini").onclick = () => {
     if (!requireGeminiBridge()) return;
@@ -508,6 +542,7 @@
     renderService(lastState);
     renderLogs(lastState);
     renderSettings(lastState);
+    renderGeminiModels(lastState);
     const geminiLog = (lastState.logs || []).find((l) => l.includes("Prueba Gemini"));
     if (geminiLog && $("tvGeminiStatus")) {
       $("tvGeminiStatus").textContent = geminiLog;

@@ -53,6 +53,15 @@ class TomateJsBridge(
             put("geminiEnabled", VoiceAssistantConfig.isGeminiEnabled(activity))
             put("geminiApiKey", VoiceAssistantConfig.getGeminiApiKey(activity))
             put("geminiModel", VoiceAssistantConfig.getGeminiModel(activity))
+
+            val geminiModelsArr = JSONArray()
+            for (m in VoiceAssistantConfig.getAvailableGeminiModels(activity)) {
+                geminiModelsArr.put(JSONObject().apply {
+                    put("id", m.id)
+                    put("displayName", m.displayName)
+                })
+            }
+            put("geminiModels", geminiModelsArr)
             put("microphones", buildMicrophonesArray())
             put("notes", JSONArray(VoiceAssistantConfig.getNotes(activity)))
             put("notificationAccess", NotificationStore.isAccessGranted(activity))
@@ -335,6 +344,39 @@ class TomateJsBridge(
     @JavascriptInterface
     fun setGeminiModel(model: String) {
         VoiceAssistantConfig.setGeminiModel(activity, model)
+    }
+
+    @JavascriptInterface
+    fun fetchGeminiModels() {
+        Executors.newSingleThreadExecutor().execute {
+            try {
+                val key = VoiceAssistantConfig.getGeminiApiKey(activity)
+                val models = GeminiAssistantClient.listAvailableModels(key)
+                if (models.isEmpty()) {
+                    throw IllegalStateException("La API no devolvió modelos compatibles con generateContent")
+                }
+                VoiceAssistantConfig.setAvailableGeminiModels(activity, models)
+
+                val current = VoiceAssistantConfig.getGeminiModel(activity)
+                if (models.none { it.id == current }) {
+                    val preferred = models.firstOrNull {
+                        it.id.contains("flash", ignoreCase = true)
+                    } ?: models.first()
+                    VoiceAssistantConfig.setGeminiModel(activity, preferred.id)
+                }
+
+                val msg = "Modelos Gemini detectados: ${models.size}"
+                ServiceState.addLog("Prueba Gemini: $msg")
+                activity.runOnUiThread {
+                    Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                ServiceState.addLog("Prueba Gemini ERROR: ${e.message}")
+                activity.runOnUiThread {
+                    Toast.makeText(activity, "Error detectando modelos: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     @JavascriptInterface

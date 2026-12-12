@@ -87,14 +87,13 @@
         <input id="etGeminiKey" type="text" placeholder="Pega tu clave de aistudio.google.com" />
       </label>
       <label class="field">
-        Modelo Gemini
-        <select id="selectGeminiModel">
-          <option value="gemini-2.5-flash">gemini-2.5-flash (Rápido)</option>
-          <option value="gemini-2.5-pro">gemini-2.5-pro (Avanzado)</option>
-          <option value="gemini-2.0-flash">gemini-2.0-flash</option>
-        </select>
+        Modelo Gemini (detectados desde tu API)
+        <select id="selectGeminiModel"></select>
       </label>
-      <button id="btnTestGemini" class="secondary" style="width: 100%;">Probar conexión con Gemini</button>
+      <div class="row">
+        <button id="btnDetectModels" class="secondary grow">Detectar modelos</button>
+        <button id="btnTestGemini" class="secondary grow">Probar conexión</button>
+      </div>
       <div id="tvGeminiStatus" class="muted" style="margin-top: 8px;"></div>
     </div>
   </section>
