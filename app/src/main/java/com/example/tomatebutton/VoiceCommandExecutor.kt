@@ -56,41 +56,15 @@ class VoiceCommandExecutor(
         if (candidates.isEmpty()) return false
 
         val wakeWord = VoiceAssistantConfig.normalizeText(VoiceAssistantConfig.getAssistantName(context))
-        val useGemini = VoiceAssistantConfig.isGeminiEnabled(context) &&
-            VoiceAssistantConfig.getGeminiApiKey(context).isNotBlank()
+        val mode = VoiceAssistantConfig.getAssistantMode(context)
+        val hasGeminiKey = VoiceAssistantConfig.getGeminiApiKey(context).isNotBlank()
 
-        if (useGemini) {
-            for (raw in candidates) {
-                val normalized = VoiceAssistantConfig.normalizeText(raw)
-                if (normalized.isBlank()) continue
-                val prompt = if (requireWakeWord) {
-                    val idx = normalized.indexOf(wakeWord)
-                    if (idx == -1) continue
-                    normalized.substring(idx + wakeWord.length).trim()
-                } else {
-                    raw.trim()
-                }
-                if (prompt.isBlank()) {
-                    if (requireWakeWord) {
-                        ServiceState.addLog("Voz: '$raw' (solo nombre detectado)")
-                        respond("Dime el comando")
-                        return true
-                    }
-                    continue
-                }
-                askGeminiAndExecute(prompt)
-                return true
-            }
-            return false
+        if (mode == "gemini" && hasGeminiKey) {
+            return dispatchToGemini(candidates, requireWakeWord, wakeWord)
         }
 
         val commands = VoiceAssistantConfig.getCommands(context)
-        if (commands.isEmpty()) {
-            if (!requireWakeWord) {
-                respond("No hay comandos configurados")
-            }
-            return false
-        }
+        var firstValidPrompt = ""
 
         for (raw in candidates) {
             val normalized = VoiceAssistantConfig.normalizeText(raw)
@@ -113,12 +87,21 @@ class VoiceCommandExecutor(
                 continue
             }
 
+            if (firstValidPrompt.isEmpty()) {
+                firstValidPrompt = if (requireWakeWord) commandText else raw.trim()
+            }
+
             val matched = findBestCommand(commandText, commands)
             if (matched != null) {
                 ServiceState.addLog("Voz reconocida: \"$raw\" -> ${matched.describe()}")
                 executeCommand(matched, commandText)
                 return true
             }
+        }
+
+        if (mode == "hybrid" && hasGeminiKey && firstValidPrompt.isNotBlank()) {
+            askGeminiAndExecute(firstValidPrompt)
+            return true
         }
 
         val first = candidates.firstOrNull().orEmpty()
@@ -256,17 +239,49 @@ class VoiceCommandExecutor(
         }
     }
 
+    private fun dispatchToGemini(
+        candidates: List<String>,
+        requireWakeWord: Boolean,
+        wakeWord: String
+    ): Boolean {
+        for (raw in candidates) {
+            val normalized = VoiceAssistantConfig.normalizeText(raw)
+            if (normalized.isBlank()) continue
+            val prompt = if (requireWakeWord) {
+                val idx = normalized.indexOf(wakeWord)
+                if (idx == -1) continue
+                normalized.substring(idx + wakeWord.length).trim()
+            } else {
+                raw.trim()
+            }
+            if (prompt.isBlank()) {
+                if (requireWakeWord) {
+                    ServiceState.addLog("Voz: '$raw' (solo nombre detectado)")
+                    respond("Dime el comando")
+                    return true
+                }
+                continue
+            }
+            askGeminiAndExecute(prompt)
+            return true
+        }
+        return false
+    }
+
     private fun askGeminiAndExecute(prompt: String) {
         ServiceState.addLog("Gemini: \"$prompt\"")
         executor.execute {
             try {
                 val result = GeminiAssistantClient.ask(context, prompt)
-                if (result.reply.isNotBlank()) {
-                    ServiceState.addLog("Gemini -> ${result.reply}")
-                    respond(result.reply)
-                }
-                for (act in result.actions) {
-                    executeGeminiAction(act)
+                mainHandler.post {
+                    if (result.reply.isNotBlank()) {
+                        ServiceState.addLog("Gemini -> ${result.reply}")
+                        respond(result.reply)
+                    }
+                    for (act in result.actions) {
+                        ServiceState.addLog("Acción IA: ${act.type} ${act.target}".trim())
+                        executeGeminiAction(act)
+                    }
                 }
             } catch (e: Exception) {
                 Log.e("TomateVoice", "Error consultando Gemini", e)
@@ -283,6 +298,15 @@ class VoiceCommandExecutor(
             "media_next" -> onMediaNext()
             "find_phone" -> onFindPhone()
             "tell_weather" -> tellWeather()
+            "tell_time" -> tellTime()
+            "tell_date" -> tellDate()
+            "tell_battery" -> tellBattery()
+            "read_notes" -> readVoiceNotes()
+            "list_notifications" -> listNotifications()
+            "read_notification" -> {
+                val cmd = VoiceCommand("gemini", "", VoiceCommandAction.READ_NOTIFICATION)
+                readOneNotification(cmd, act.target)
+            }
             "volume_up" -> adjustVolume(AudioManager.ADJUST_RAISE, "")
             "volume_down" -> adjustVolume(AudioManager.ADJUST_LOWER, "")
             "volume_mute" -> adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, "")
@@ -323,16 +347,29 @@ class VoiceCommandExecutor(
         val normQuery = VoiceAssistantConfig.normalizeText(appNameQuery)
         val pm = context.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val match = pm.queryIntentActivities(launcherIntent, 0).firstOrNull { info ->
-            VoiceAssistantConfig.normalizeText(info.loadLabel(pm).toString()).contains(normQuery)
-        } ?: return
+        val apps = pm.queryIntentActivities(launcherIntent, 0)
+        val match = apps.firstOrNull { info ->
+            VoiceAssistantConfig.normalizeText(info.loadLabel(pm).toString()) == normQuery
+        } ?: apps.firstOrNull { info ->
+            val label = VoiceAssistantConfig.normalizeText(info.loadLabel(pm).toString())
+            val pkg = VoiceAssistantConfig.normalizeText(info.activityInfo.packageName)
+            label.contains(normQuery) || pkg.contains(normQuery)
+        }
+
+        if (match == null) {
+            ServiceState.addLog("App no encontrada: $appNameQuery")
+            return
+        }
 
         try {
             val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName)?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (launch != null) context.startActivity(launch)
-        } catch (_: Exception) {
+            if (launch != null) {
+                context.startActivity(launch)
+            }
+        } catch (e: Exception) {
+            ServiceState.addLog("Error abriendo ${match.activityInfo.packageName}: ${e.message}")
         }
     }
 

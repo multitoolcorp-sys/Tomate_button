@@ -76,11 +76,12 @@
     <div class="card">
       <h2>Modo del Asistente de Voz</h2>
       <div class="chips" style="margin-bottom: 6px;">
-        <button id="btnModeLocal" class="chip active" style="flex: 1;">Modo Local (Sin IA)</button>
-        <button id="btnModeGemini" class="chip" style="flex: 1;">Modo Gemini (Con IA)</button>
+        <button id="btnModeHybrid" class="chip active" style="flex: 1;">Híbrido (Local + IA)</button>
+        <button id="btnModeLocal" class="chip" style="flex: 1;">Solo Local</button>
+        <button id="btnModeGemini" class="chip" style="flex: 1;">Solo Gemini IA</button>
       </div>
       <div id="tvVoiceModeHint" class="muted" style="margin-bottom: 10px;">
-        Activo: Modo Local (usa solo tus comandos configurados).
+        Activo: Modo Híbrido (usa comandos locales primero y Gemini si es complejo).
       </div>
       <label class="field">
         Gemini API Key (AIza... o AQ...)

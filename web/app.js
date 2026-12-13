@@ -82,7 +82,8 @@
     renderCommands(state.commands || []);
     renderNotes(state.notes || []);
 
-    renderVoiceMode(!!state.geminiEnabled);
+    const mode = state.assistantMode || (state.geminiEnabled ? "gemini" : "local");
+    renderVoiceMode(mode);
     $("etGeminiKey").value = state.geminiApiKey || "";
     renderGeminiModels(state);
   }
@@ -107,12 +108,16 @@
     sel.value = state.geminiModel || (models[0] ? models[0].id : "gemini-2.5-flash");
   }
 
-  function renderVoiceMode(isGemini) {
-    $("btnModeLocal").classList.toggle("active", !isGemini);
-    $("btnModeGemini").classList.toggle("active", isGemini);
-    $("tvVoiceModeHint").textContent = isGemini
-      ? "Activo: Modo Gemini (IA activada, modo local desactivado)."
-      : "Activo: Modo Local sin IA (IA desactivada, usa tus comandos).";
+  function renderVoiceMode(mode) {
+    $("btnModeHybrid").classList.toggle("active", mode === "hybrid");
+    $("btnModeLocal").classList.toggle("active", mode === "local");
+    $("btnModeGemini").classList.toggle("active", mode === "gemini");
+    const hints = {
+      hybrid: "Activo: Híbrido (comandos locales primero; si no coincide, usa Gemini con control total).",
+      local: "Activo: Solo Local sin IA (usa únicamente tus comandos configurados).",
+      gemini: "Activo: Solo Gemini IA (todas tus órdenes van directo a Gemini con control total)."
+    };
+    $("tvVoiceModeHint").textContent = hints[mode] || hints.hybrid;
   }
 
   function renderCommands(commands) {
@@ -240,16 +245,19 @@
     return true;
   }
 
-  $("btnModeLocal").onclick = () => {
+  function setVoiceMode(mode) {
     if (!requireGeminiBridge()) return;
-    bridge.setGeminiEnabled(false);
-    renderVoiceMode(false);
-  };
-  $("btnModeGemini").onclick = () => {
-    if (!requireGeminiBridge()) return;
-    bridge.setGeminiEnabled(true);
-    renderVoiceMode(true);
-  };
+    if (typeof bridge.setAssistantMode === "function") {
+      bridge.setAssistantMode(mode);
+    } else {
+      bridge.setGeminiEnabled(mode !== "local");
+    }
+    renderVoiceMode(mode);
+  }
+
+  $("btnModeHybrid").onclick = () => setVoiceMode("hybrid");
+  $("btnModeLocal").onclick = () => setVoiceMode("local");
+  $("btnModeGemini").onclick = () => setVoiceMode("gemini");
   $("etGeminiKey").oninput = (e) => {
     if (typeof bridge.setGeminiApiKey === "function") bridge.setGeminiApiKey(e.target.value);
   };

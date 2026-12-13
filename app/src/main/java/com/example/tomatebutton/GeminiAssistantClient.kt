@@ -1,6 +1,7 @@
 package com.example.tomatebutton
 
 import android.content.Context
+import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -178,8 +179,22 @@ object GeminiAssistantClient {
         val notes = VoiceAssistantConfig.getNotes(context).take(10)
         val notesSummary = if (notes.isEmpty()) "Ninguna nota." else notes.joinToString("; ")
 
+        val installedApps = try {
+            val pm = context.packageManager
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(launcher, 0)
+                .map { it.loadLabel(pm).toString().trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .sorted()
+                .take(60)
+                .joinToString(", ")
+        } catch (_: Exception) {
+            ""
+        }
+
         return """
-Eres el asistente de voz de la app Tomate Button Control en Android.
+Eres el asistente de voz de la app Tomate Button Control en Android con control real sobre el dispositivo.
 Responde SIEMPRE en JSON válido con esta estructura exacta:
 {
   "reply": "Respuesta breve y natural en español para leer en voz alta (máximo 2-3 frases)",
@@ -188,29 +203,38 @@ Responde SIEMPRE en JSON válido con esta estructura exacta:
   ]
 }
 
+REGLA OBLIGATORIA: Si el usuario pide realizar cualquier acción (abrir una app, llamar, enviar mensaje, encender linterna, poner temporizador, anotar algo, leer notas/notificaciones, subir/bajar volumen, controlar música), DEBES incluir el objeto correspondiente en "actions". Nunca respondas solo con texto fingiendo que ejecutaste la acción.
+
 Fecha y hora actual: $now
+Aplicaciones instaladas en el teléfono: $installedApps
 Notas guardadas del usuario: $notesSummary
 Notificaciones activas en el teléfono:
 $notifSummary
 
-Acciones disponibles para "actions" (puedes encadenar varias o dejar [] si solo respondes):
+Acciones disponibles para "actions" (puedes encadenar varias):
+- open_app: abre una app usando "target" (usa el nombre más cercano de la lista de aplicaciones instaladas, ej. "YouTube", "WhatsApp")
 - toggle_flashlight: enciende o apaga la linterna
 - set_timer: inicia temporizador usando "seconds" (ej. 300 para 5 minutos)
 - add_note: guarda una nota usando "text"
+- read_notes: lee las notas guardadas
+- list_notifications: resume las notificaciones activas
+- read_notification: lee 1 notificación usando "target" (nombre de app, remitente o número)
 - call_auto: llama por WhatsApp o normal usando "target" (nombre del contacto)
 - call_phone: llamada normal usando "target" (nombre del contacto)
 - call_whatsapp: llamada por WhatsApp usando "target" (nombre del contacto)
 - whatsapp_message: abre chat de WhatsApp usando "target" (nombre del contacto)
-- open_app: abre una app usando "target" (nombre de la app, ej. "YouTube")
 - volume_up: sube el volumen multimedia
 - volume_down: baja el volumen multimedia
 - volume_mute: silencia o restaura el volumen
 - media_play_pause: reproduce o pausa la música
 - media_next: pasa a la siguiente canción
 - tell_weather: consulta el clima actual
+- tell_battery: dice el nivel de batería
+- tell_time: dice la hora actual
+- tell_date: dice la fecha actual
 - find_phone: reproduce alerta sonora
 
-Si el usuario pide resumir notificaciones o preguntar por ellas, usa la lista de notificaciones arriba y responde en "reply" con "actions": [].
+Si el usuario solo hace una pregunta conversacional o pide resumir notificaciones ya listadas arriba, responde en "reply" con "actions": [].
         """.trimIndent()
     }
 }

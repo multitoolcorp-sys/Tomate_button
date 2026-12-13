@@ -73,6 +73,7 @@ object VoiceAssistantConfig {
     private const val KEY_WEATHER_CITY = "weather_city"
     private const val KEY_MIC_ID = "selected_mic_id"
     private const val KEY_GEMINI_ENABLED = "gemini_enabled"
+    private const val KEY_ASSISTANT_MODE = "assistant_mode"
     private const val KEY_GEMINI_API_KEY = "gemini_api_key"
     private const val KEY_GEMINI_MODEL = "gemini_model"
     private const val KEY_GEMINI_MODELS_JSON = "gemini_models_json"
@@ -128,11 +129,26 @@ object VoiceAssistantConfig {
     }
 
     fun isGeminiEnabled(context: Context): Boolean {
-        return prefs(context).getBoolean(KEY_GEMINI_ENABLED, false)
+        return getAssistantMode(context) != "local"
     }
 
     fun setGeminiEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_GEMINI_ENABLED, enabled).apply()
+        setAssistantMode(context, if (enabled) "gemini" else "local")
+    }
+
+    fun getAssistantMode(context: Context): String {
+        val p = prefs(context)
+        val saved = p.getString(KEY_ASSISTANT_MODE, null)
+        if (saved == "local" || saved == "gemini" || saved == "hybrid") return saved
+        return if (p.getBoolean(KEY_GEMINI_ENABLED, false)) "hybrid" else "local"
+    }
+
+    fun setAssistantMode(context: Context, mode: String) {
+        val clean = if (mode == "local" || mode == "gemini" || mode == "hybrid") mode else "hybrid"
+        prefs(context).edit()
+            .putString(KEY_ASSISTANT_MODE, clean)
+            .putBoolean(KEY_GEMINI_ENABLED, clean != "local")
+            .apply()
     }
 
     fun getGeminiApiKey(context: Context): String {

@@ -50,6 +50,7 @@ class TomateJsBridge(
             put("alwaysListening", VoiceAssistantConfig.isAlwaysListening(activity))
             put("speakResponses", VoiceAssistantConfig.isSpeakResponsesEnabled(activity))
             put("selectedMicId", VoiceAssistantConfig.getSelectedMicId(activity))
+            put("assistantMode", VoiceAssistantConfig.getAssistantMode(activity))
             put("geminiEnabled", VoiceAssistantConfig.isGeminiEnabled(activity))
             put("geminiApiKey", VoiceAssistantConfig.getGeminiApiKey(activity))
             put("geminiModel", VoiceAssistantConfig.getGeminiModel(activity))
@@ -334,6 +335,12 @@ class TomateJsBridge(
     @JavascriptInterface
     fun setGeminiEnabled(enabled: Boolean) {
         VoiceAssistantConfig.setGeminiEnabled(activity, enabled)
+    }
+
+    @JavascriptInterface
+    fun setAssistantMode(mode: String) {
+        VoiceAssistantConfig.setAssistantMode(activity, mode)
+        ServiceState.addLog("Modo de asistente: $mode")
     }
 
     @JavascriptInterface
